@@ -61,3 +61,13 @@ LocalClient::~LocalClient()
         ::close(this->fd);
     }
 }
+
+IoResult LocalClient::read(char *buf, std::size_t max)
+{
+    return socket_read(this->fd, buf, max);
+}
+
+IoResult LocalClient::write(const char *data, std::size_t n)
+{
+    return socket_write(this->fd, data, n);
+}

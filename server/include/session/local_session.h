@@ -3,6 +3,8 @@
 #include <filesystem>
 #include <optional>
 
+#include "socket_io.h"
+
 class LocalSession
 {
 public:
@@ -21,6 +23,9 @@ public:
     bool wait_and_accept();
     void disconnect();
     bool connected() const;
+
+    IoResult read(char *buf, std::size_t max);
+    IoResult write(const char *data, std::size_t n);
 
 private:
     LocalSession(int listen_fd, Path socket_path);

@@ -9,6 +9,54 @@
 #include "session/local_session.h"
 #include "storage/file_tree.h"
 
+namespace
+{
+
+bool write_all(LocalSession &session, const char *data, std::size_t n)
+{
+    while (n > 0)
+    {
+        const IoResult result = session.write(data, n);
+
+        if (result.status == IoStatus::WouldBlock)
+        {
+            continue;
+        }
+
+        if (result.status != IoStatus::Ok)
+        {
+            return false;
+        }
+
+        data += result.n;
+        n -= result.n;
+    }
+
+    return true;
+}
+
+void echo(LocalSession &session)
+{
+    char buf[4096];
+
+    while (session.wait(-1))
+    {
+        const IoResult result = session.read(buf, sizeof(buf));
+
+        if (result.status == IoStatus::WouldBlock)
+        {
+            continue;
+        }
+
+        if (result.status != IoStatus::Ok || !write_all(session, buf, result.n))
+        {
+            return;
+        }
+    }
+}
+
+} // namespace
+
 int main()
 {
     if (!Logger::init())
@@ -37,10 +85,11 @@ int main()
 
 // cli.run();
 
-    if (!session->wait_and_accept())
+    while (session->wait_and_accept())
     {
-        return 1;
+        echo(*session);
+        session->disconnect();
     }
 
-    return 0;
+    return 1;
 }

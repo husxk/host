@@ -206,10 +206,32 @@ void LocalSession::disconnect()
     {
         ::close(this->client_fd);
         this->client_fd = -1;
+
+        Logger::info("local_session: client disconnected");
     }
 }
 
 bool LocalSession::connected() const
 {
     return this->client_fd >= 0;
+}
+
+IoResult LocalSession::read(char *buf, std::size_t max)
+{
+    if (!this->connected())
+    {
+        return {IoStatus::Closed, 0};
+    }
+
+    return socket_read(this->client_fd, buf, max);
+}
+
+IoResult LocalSession::write(const char *data, std::size_t n)
+{
+    if (!this->connected())
+    {
+        return {IoStatus::Closed, 0};
+    }
+
+    return socket_write(this->client_fd, data, n);
 }
