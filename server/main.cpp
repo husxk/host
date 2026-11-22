@@ -4,7 +4,6 @@
 
 #include "command/command_dispatcher.h"
 #include "config.h"
-#include "interface/cli.h"
 #include "logger.h"
 #include "session/local_session.h"
 #include "storage/file_tree.h"
@@ -81,9 +80,6 @@ int main()
 
     auto tree       = std::make_shared<FileTree>(config.get_root_path());
     auto dispatcher = std::make_shared<CommandDispatcher>(tree);
-    Cli  cli(dispatcher);
-
-// cli.run();
 
     while (session->wait_and_accept())
     {
