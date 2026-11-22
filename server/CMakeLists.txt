@@ -17,6 +17,7 @@ target_include_directories(${CORE_NAME}
 target_link_libraries(${CORE_NAME}
     PUBLIC
         host_common
+        host_protocol
 )
 
 target_compile_options(${CORE_NAME}

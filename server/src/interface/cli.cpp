@@ -10,7 +10,7 @@
 #include <variant>
 #include <vector>
 
-#include "command/command.h"
+#include "command.h"
 
 namespace
 {

@@ -5,7 +5,7 @@
 #include <variant>
 #include <vector>
 
-#include "command/command.h"
+#include "command.h"
 #include "storage/file_tree.h"
 
 class CommandDispatcher
