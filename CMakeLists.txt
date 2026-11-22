@@ -25,5 +25,6 @@ if(HOST_BUILD_TESTS)
 endif()
 
 add_subdirectory(common)
+add_subdirectory(protocol)
 add_subdirectory(server)
 add_subdirectory(cli)
