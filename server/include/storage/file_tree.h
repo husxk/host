@@ -49,7 +49,6 @@ public:
 
     explicit FileTree(const Path &root_path);
 
-    std::optional<std::vector<std::string>> print() const;
     std::optional<std::vector<std::string>> list(const Path &rel) const;
     std::optional<FileInfo>                 stat(const Path &rel) const;
     std::optional<DiskInfo>                 df() const;
@@ -81,8 +80,6 @@ private:
     std::optional<Path> resolve_entry(const Path &rel) const;
 
     std::optional<std::vector<Entry>> entries(const Path &rel) const;
-
-    bool walk(const Path &rel, int depth, std::vector<std::string> &lines) const;
 
     Path root_path;
 };

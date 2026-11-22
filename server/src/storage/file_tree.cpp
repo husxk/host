@@ -10,42 +10,6 @@ FileTree::FileTree(const Path &root_path)
 {
 }
 
-std::optional<std::vector<std::string>> FileTree::print() const
-{
-    std::vector<std::string> lines {"/"};
-
-    if (!this->walk(Path {}, 1, lines))
-    {
-        return std::nullopt;
-    }
-
-    return lines;
-}
-
-bool FileTree::walk(const Path &rel, int depth, std::vector<std::string> &lines) const
-{
-    const std::optional<std::vector<Entry>> found = this->entries(rel);
-
-    if (!found)
-    {
-        return false;
-    }
-
-    const std::string indent(static_cast<std::size_t>(depth) * 2, ' ');
-
-    for (const Entry &entry : *found)
-    {
-        lines.push_back(indent + (entry.is_dir ? entry.name + "/" : entry.name));
-
-        if (entry.is_dir && !entry.is_symlink)
-        {
-            this->walk(rel / entry.name, depth + 1, lines);
-        }
-    }
-
-    return true;
-}
-
 std::optional<FileTree::Path> FileTree::resolve(const Path &rel) const
 {
     std::error_code ec;
