@@ -5,10 +5,6 @@
 #include <variant>
 #include <vector>
 
-struct PrintCommand
-{
-};
-
 struct LsCommand
 {
     std::string path;
@@ -56,12 +52,7 @@ struct DuCommand
     std::string path;
 };
 
-struct ExitCommand
-{
-};
-
-using Command = std::variant<PrintCommand,
-                             LsCommand,
+using Command = std::variant<LsCommand,
                              ShowCommand,
                              WriteCommand,
                              StatCommand,
@@ -69,5 +60,4 @@ using Command = std::variant<PrintCommand,
                              MvCommand,
                              RmCommand,
                              DfCommand,
-                             DuCommand,
-                             ExitCommand>;
+                             DuCommand>;
