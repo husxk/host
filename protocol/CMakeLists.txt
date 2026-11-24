@@ -13,6 +13,11 @@ target_include_directories(${PROTOCOL_NAME}
         ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
+target_link_libraries(${PROTOCOL_NAME}
+    PUBLIC
+        host_common
+)
+
 target_compile_options(${PROTOCOL_NAME}
     PUBLIC
         -Wall

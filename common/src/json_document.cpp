@@ -5,6 +5,7 @@
 
 #include <rapidjson/prettywriter.h>
 #include <rapidjson/stringbuffer.h>
+#include <rapidjson/writer.h>
 
 bool JsonDocument::parse_string(const std::string &text)
 {
@@ -59,6 +60,29 @@ void JsonDocument::add(const char *key, unsigned value)
                         alloc);
 }
 
+void JsonDocument::add(const char *key, std::uint64_t value)
+{
+    auto &alloc = this->doc.GetAllocator();
+
+    this->doc.AddMember(rapidjson::Value(key, alloc),
+                        rapidjson::Value(value),
+                        alloc);
+}
+
+void JsonDocument::add(const char *key, const std::vector<std::string> &values)
+{
+    auto &alloc = this->doc.GetAllocator();
+
+    rapidjson::Value array(rapidjson::kArrayType);
+
+    for (const std::string &value : values)
+    {
+        array.PushBack(rapidjson::Value(value.c_str(), static_cast<rapidjson::SizeType>(value.size()), alloc), alloc);
+    }
+
+    this->doc.AddMember(rapidjson::Value(key, alloc), array, alloc);
+}
+
 void JsonDocument::add(const char *key, const std::vector<JsonDocument> &items)
 {
     auto &alloc = this->doc.GetAllocator();
@@ -83,6 +107,16 @@ bool JsonDocument::write_pretty_file(const std::string &path) const
     return JsonDocument::write_pretty_file(path, this->doc);
 }
 
+std::string JsonDocument::to_string() const
+{
+    rapidjson::StringBuffer                     buffer;
+    rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+
+    this->doc.Accept(writer);
+
+    return std::string(buffer.GetString(), buffer.GetSize());
+}
+
 bool JsonDocument::parse_file(const std::string &path)
 {
     std::ifstream in(path, std::ios::binary);
@@ -102,6 +136,16 @@ bool JsonDocument::parse_file(const std::string &path)
 bool JsonDocument::is_object() const
 {
     return this->parse_ok && this->doc.IsObject();
+}
+
+bool JsonDocument::has(const char *key) const
+{
+    if (!this->is_object() || key == nullptr)
+    {
+        return false;
+    }
+
+    return this->doc.HasMember(key);
 }
 
 bool JsonDocument::get_string(const char *key, std::string &out) const
@@ -155,6 +199,52 @@ bool JsonDocument::get_int(const char *key, int &out) const
     }
 
     return false;
+}
+
+bool JsonDocument::get_uint64(const char *key, std::uint64_t &out) const
+{
+    if (!this->is_object() || key == nullptr)
+    {
+        return false;
+    }
+
+    const auto it = this->doc.FindMember(key);
+    if (it == this->doc.MemberEnd() || !it->value.IsUint64())
+    {
+        return false;
+    }
+
+    out = it->value.GetUint64();
+    return true;
+}
+
+bool JsonDocument::get_string_array(const char *key, std::vector<std::string> &out) const
+{
+    out.clear();
+
+    if (!this->is_object() || key == nullptr)
+    {
+        return false;
+    }
+
+    const auto it = this->doc.FindMember(key);
+    if (it == this->doc.MemberEnd() || !it->value.IsArray())
+    {
+        return false;
+    }
+
+    for (const auto &item : it->value.GetArray())
+    {
+        if (!item.IsString())
+        {
+            out.clear();
+            return false;
+        }
+
+        out.emplace_back(item.GetString(), item.GetStringLength());
+    }
+
+    return true;
 }
 
 bool JsonDocument::get_string_member(const char *key,
