@@ -1,6 +1,5 @@
-#include "interface/cli.h"
+#include "cli.h"
 
-#include <cassert>
 #include <chrono>
 #include <cstdarg>
 #include <format>
@@ -77,38 +76,33 @@ std::optional<Command> make_mv(const Args &args)
     return MvCommand {args[0], args[1]};
 }
 
-bool handle_none(Cli &, Command &, const CommandDispatcher::Result &)
+bool handle_none(Cli &, Command &, const Response &)
 {
     return true;
 }
 
-bool handle_strings(Cli &cli, Command &, const CommandDispatcher::Result &result)
+bool handle_ls(Cli &cli, Command &, const Response &response)
 {
-    if (const auto *strings = std::get_if<CommandDispatcher::Strings>(&result.body))
+    if (const auto *ls = std::get_if<LsReply>(&response.body))
     {
-        for (const std::string &line : *strings)
+        for (const std::string &entry : ls->entries)
         {
-            cli.print("%s", line.c_str());
+            cli.print("%s", entry.c_str());
         }
     }
 
     return true;
 }
 
-bool handle_show(Cli &cli, Command &command, const CommandDispatcher::Result &result)
+bool handle_show(Cli &cli, Command &command, const Response &response)
 {
-    const auto *raw = std::get_if<CommandDispatcher::RawData>(&result.body);
+    const std::vector<char> &payload = response.payload;
 
-    if (raw == nullptr)
+    cli.print_raw(payload.data(), payload.size());
+
+    if (response.status == Response::Status::MoreData && !payload.empty())
     {
-        return true;
-    }
-
-    cli.print_raw(raw->data(), raw->size());
-
-    if (result.status == CommandDispatcher::Status::MoreData && !raw->empty())
-    {
-        std::get<ShowCommand>(command).offset += raw->size();
+        std::get<ShowCommand>(command).offset += payload.size();
         return false;
     }
 
@@ -116,27 +110,28 @@ bool handle_show(Cli &cli, Command &command, const CommandDispatcher::Result &re
     return true;
 }
 
-bool handle_stat(Cli &cli, Command &, const CommandDispatcher::Result &result)
+bool handle_stat(Cli &cli, Command &, const Response &response)
 {
-    const auto *info = std::get_if<FileInfo>(&result.body);
+    const auto *info = std::get_if<StatReply>(&response.body);
 
     if (info == nullptr)
     {
         return true;
     }
 
-    const std::string mtime = std::format("{:%Y-%m-%d %H:%M:%S}", std::chrono::floor<std::chrono::seconds>(info->mtime));
+    const std::chrono::sys_seconds mtime_point {std::chrono::seconds {info->mtime}};
+    const std::string              mtime = std::format("{:%Y-%m-%d %H:%M:%S}", mtime_point);
 
-    cli.print("type:  %s", info->type == FileInfo::Type::File ? "file" : "dir");
+    cli.print("type:  %s", info->file_type == EntryType::File ? "file" : "dir");
     cli.print("size:  %llu", static_cast<unsigned long long>(info->size));
     cli.print("mtime: %s UTC", mtime.c_str());
 
     return true;
 }
 
-bool handle_df(Cli &cli, Command &, const CommandDispatcher::Result &result)
+bool handle_df(Cli &cli, Command &, const Response &response)
 {
-    const auto *info = std::get_if<DiskInfo>(&result.body);
+    const auto *info = std::get_if<DfReply>(&response.body);
 
     if (info == nullptr)
     {
@@ -150,9 +145,9 @@ bool handle_df(Cli &cli, Command &, const CommandDispatcher::Result &result)
     return true;
 }
 
-bool handle_du(Cli &cli, Command &, const CommandDispatcher::Result &result)
+bool handle_du(Cli &cli, Command &, const Response &response)
 {
-    const auto *usage = std::get_if<UsageInfo>(&result.body);
+    const auto *usage = std::get_if<DuReply>(&response.body);
 
     if (usage == nullptr)
     {
@@ -170,13 +165,12 @@ struct Entry
     const char *usage;
     const char *description;
     std::optional<Command> (*make)(const Args &args);
-    bool (*handle_result)(Cli &cli, Command &command, const CommandDispatcher::Result &result);
+    bool (*handle_result)(Cli &cli, Command &command, const Response &response);
     bool raw_rest;
 };
 
 constexpr Entry entries[] = {
-    {"print", "print", "print the file tree", make_no_args<PrintCommand>, handle_strings, false},
-    {"ls", "ls [dir]", "list directory contents", make_optional_arg<LsCommand>, handle_strings, false},
+    {"ls", "ls [dir]", "list directory contents", make_optional_arg<LsCommand>, handle_ls, false},
     {"show", "show <file>", "print file contents", make_one_arg<ShowCommand>, handle_show, false},
     {"write", "write <file> [text]", "append text to file", make_write, handle_none, true},
     {"stat", "stat <path>", "show file info", make_one_arg<StatCommand>, handle_stat, false},
@@ -185,7 +179,6 @@ constexpr Entry entries[] = {
     {"rm", "rm <path>", "remove file or empty directory", make_one_arg<RmCommand>, handle_none, false},
     {"df", "df", "show disk space", make_no_args<DfCommand>, handle_df, false},
     {"du", "du [path]", "show disk usage", make_optional_arg<DuCommand>, handle_du, false},
-    {"exit", "exit", "quit", make_no_args<ExitCommand>, handle_none, false},
 };
 
 const Entry *find_entry(const std::string &name)
@@ -203,12 +196,11 @@ const Entry *find_entry(const std::string &name)
 
 } // namespace
 
-Cli::Cli(std::shared_ptr<CommandDispatcher> dispatcher, FILE *in, FILE *out)
-    : dispatcher(std::move(dispatcher))
+Cli::Cli(RemoteDispatcher &dispatcher, FILE *in, FILE *out)
+    : dispatcher(dispatcher)
     , in(in)
     , out(out)
 {
-    assert(this->dispatcher);
 }
 
 void Cli::run()
@@ -315,6 +307,17 @@ bool Cli::execute(const std::string &line)
         return true;
     }
 
+    if (name == Cli::exit_name)
+    {
+        if (!args.empty())
+        {
+            this->print("usage: %s", Cli::exit_name);
+            return true;
+        }
+
+        return false;
+    }
+
     if (entry == nullptr)
     {
         this->print("unknown command: %s", name.c_str());
@@ -329,33 +332,38 @@ bool Cli::execute(const std::string &line)
         return true;
     }
 
-    CommandDispatcher::Result result;
+    std::optional<Response> response;
 
     do
     {
-        result = this->dispatcher->dispatch(*command);
-    } while (!entry->handle_result(*this, *command, result));
+        response = this->dispatcher.dispatch(*command);
+
+        if (!response)
+        {
+            this->print("connection lost");
+            return false;
+        }
+    } while (!entry->handle_result(*this, *command, *response));
 
     std::fputc('\n', this->out);
 
-    switch (result.status)
+    switch (response->status)
     {
-    case CommandDispatcher::Status::Ok:
+    case Response::Status::Ok:
         return true;
 
-    case CommandDispatcher::Status::Failed:
+    case Response::Status::Failed:
         this->print("%s failed\n", name.c_str());
         return true;
 
-    case CommandDispatcher::Status::Exit:
-        return false;
+    case Response::Status::Invalid:
+        this->print("%s: invalid request\n", name.c_str());
+        return true;
 
     default:
         this->print("%s: unexpected state\n", name.c_str());
         return true;
     }
-
-    return true;
 }
 
 void Cli::print_help()
@@ -368,6 +376,7 @@ void Cli::print_help()
     }
 
     this->print("  %-20s %s", Cli::help_name, "show this help");
+    this->print("  %-20s %s", Cli::exit_name, "quit");
 
     std::fputc('\n', this->out);
 }

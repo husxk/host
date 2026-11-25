@@ -2,18 +2,15 @@
 
 #include <cstddef>
 #include <cstdio>
-#include <memory>
 #include <string>
 
-#include "command/command_dispatcher.h"
+#include "remote_dispatcher.h"
 
 class Cli
 {
 public:
     Cli() = delete;
-    explicit Cli(std::shared_ptr<CommandDispatcher> dispatcher,
-                 FILE                              *in  = stdin,
-                 FILE                              *out = stdout);
+    explicit Cli(RemoteDispatcher &dispatcher, FILE *in = stdin, FILE *out = stdout);
 
     void run();
 
@@ -27,11 +24,12 @@ private:
     bool execute(const std::string &line);
     void print_help();
 
-    std::shared_ptr<CommandDispatcher> dispatcher;
-    FILE                              *in;
-    FILE                              *out;
+    RemoteDispatcher &dispatcher;
+    FILE             *in;
+    FILE             *out;
 
     static constexpr const char  prompt[]     = "host> ";
     static constexpr const char  help_name[]  = "help";
+    static constexpr const char  exit_name[]  = "exit";
     static constexpr std::size_t line_reserve = 512;
 };
