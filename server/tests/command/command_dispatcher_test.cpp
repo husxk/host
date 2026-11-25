@@ -33,8 +33,8 @@ TEST_F(CommandDispatcherTest, LsReturnsNames)
 
 TEST_F(CommandDispatcherTest, ResponseCarriesCmd)
 {
-    EXPECT_EQ(this->dispatcher.dispatch(LsCommand {""}).cmd, "ls");
-    EXPECT_EQ(this->dispatcher.dispatch(RmCommand {"missing"}).cmd, "rm");
+    EXPECT_EQ(this->dispatcher.dispatch(LsCommand {""}).cmd, LsCommand::name);
+    EXPECT_EQ(this->dispatcher.dispatch(RmCommand {"missing"}).cmd, RmCommand::name);
 }
 
 TEST_F(CommandDispatcherTest, LsMissingFails)

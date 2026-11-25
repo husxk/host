@@ -9,27 +9,27 @@ namespace
 {
 
 template <typename T>
-void expect_command(const char *name)
+void expect_command()
 {
-    const std::optional<Command> command = make_command(name);
+    const std::optional<Command> command = make_command(T::name);
 
-    ASSERT_TRUE(command.has_value()) << name;
-    EXPECT_TRUE(std::holds_alternative<T>(*command)) << name;
+    ASSERT_TRUE(command.has_value()) << T::name;
+    EXPECT_TRUE(std::holds_alternative<T>(*command)) << T::name;
 }
 
 } // namespace
 
 TEST(CommandTest, MakesEveryCommand)
 {
-    expect_command<LsCommand>("ls");
-    expect_command<ShowCommand>("show");
-    expect_command<WriteCommand>("write");
-    expect_command<StatCommand>("stat");
-    expect_command<MkdirCommand>("mkdir");
-    expect_command<MvCommand>("mv");
-    expect_command<RmCommand>("rm");
-    expect_command<DfCommand>("df");
-    expect_command<DuCommand>("du");
+    expect_command<LsCommand>();
+    expect_command<ShowCommand>();
+    expect_command<WriteCommand>();
+    expect_command<StatCommand>();
+    expect_command<MkdirCommand>();
+    expect_command<MvCommand>();
+    expect_command<RmCommand>();
+    expect_command<DfCommand>();
+    expect_command<DuCommand>();
 }
 
 TEST(CommandTest, UnknownNameFails)

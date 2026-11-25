@@ -151,22 +151,22 @@ TEST(MessageRequestTest, WrongArgumentTypeFails)
 
 TEST(MessageResponseTest, OkWithoutResultsRoundTrip)
 {
-    const std::optional<Response> response = round_trip(Response {Status::Ok, {}, {}, "rm"});
+    const std::optional<Response> response = round_trip(Response {Status::Ok, {}, {}, RmCommand::name});
 
     ASSERT_TRUE(response.has_value());
     EXPECT_EQ(response->status, Status::Ok);
-    EXPECT_EQ(response->cmd, "rm");
+    EXPECT_EQ(response->cmd, RmCommand::name);
     EXPECT_TRUE(std::holds_alternative<std::monostate>(response->body));
     EXPECT_TRUE(response->payload.empty());
 }
 
 TEST(MessageResponseTest, FailedRoundTrip)
 {
-    const std::optional<Response> response = round_trip(Response {Status::Failed, {}, {}, "stat"});
+    const std::optional<Response> response = round_trip(Response {Status::Failed, {}, {}, StatCommand::name});
 
     ASSERT_TRUE(response.has_value());
     EXPECT_EQ(response->status, Status::Failed);
-    EXPECT_EQ(response->cmd, "stat");
+    EXPECT_EQ(response->cmd, StatCommand::name);
     EXPECT_TRUE(std::holds_alternative<std::monostate>(response->body));
 }
 
@@ -183,30 +183,30 @@ TEST(MessageResponseTest, InvalidRoundTrip)
 
 TEST(MessageResponseTest, LsRoundTrip)
 {
-    const std::optional<Response> response = round_trip(Response {Status::Ok, LsReply {{"d/", "f"}}, {}, "ls"});
+    const std::optional<Response> response = round_trip(Response {Status::Ok, LsReply {{"d/", "f"}}, {}, LsCommand::name});
 
     ASSERT_TRUE(response.has_value());
-    EXPECT_EQ(response->cmd, "ls");
+    EXPECT_EQ(response->cmd, LsCommand::name);
     ASSERT_TRUE(std::holds_alternative<LsReply>(response->body));
     EXPECT_EQ(std::get<LsReply>(response->body).entries, (std::vector<std::string> {"d/", "f"}));
 }
 
 TEST(MessageResponseTest, LsEmptyRoundTrip)
 {
-    const std::optional<Response> response = round_trip(Response {Status::Ok, LsReply {}, {}, "ls"});
+    const std::optional<Response> response = round_trip(Response {Status::Ok, LsReply {}, {}, LsCommand::name});
 
     ASSERT_TRUE(response.has_value());
-    EXPECT_EQ(response->cmd, "ls");
+    EXPECT_EQ(response->cmd, LsCommand::name);
     ASSERT_TRUE(std::holds_alternative<LsReply>(response->body));
     EXPECT_TRUE(std::get<LsReply>(response->body).entries.empty());
 }
 
 TEST(MessageResponseTest, ShowRoundTrip)
 {
-    const std::optional<Response> response = round_trip(Response {Status::MoreData, {}, {'a', '\0', 'b'}, "show"});
+    const std::optional<Response> response = round_trip(Response {Status::MoreData, {}, {'a', '\0', 'b'}, ShowCommand::name});
 
     ASSERT_TRUE(response.has_value());
-    EXPECT_EQ(response->cmd, "show");
+    EXPECT_EQ(response->cmd, ShowCommand::name);
     EXPECT_EQ(response->status, Status::MoreData);
     EXPECT_TRUE(std::holds_alternative<std::monostate>(response->body));
     EXPECT_EQ(response->payload, (Bytes {'a', '\0', 'b'}));
@@ -216,10 +216,10 @@ TEST(MessageResponseTest, StatRoundTrip)
 {
     for (const EntryType type : {EntryType::File, EntryType::Directory})
     {
-        const std::optional<Response> response = round_trip(Response {Status::Ok, StatReply {type, 3, 1700000000}, {}, "stat"});
+        const std::optional<Response> response = round_trip(Response {Status::Ok, StatReply {type, 3, 1700000000}, {}, StatCommand::name});
 
         ASSERT_TRUE(response.has_value());
-        EXPECT_EQ(response->cmd, "stat");
+        EXPECT_EQ(response->cmd, StatCommand::name);
         ASSERT_TRUE(std::holds_alternative<StatReply>(response->body));
 
         const StatReply &stat = std::get<StatReply>(response->body);
@@ -232,10 +232,10 @@ TEST(MessageResponseTest, StatRoundTrip)
 
 TEST(MessageResponseTest, DfRoundTrip)
 {
-    const std::optional<Response> response = round_trip(Response {Status::Ok, DfReply {1, 2, 3}, {}, "df"});
+    const std::optional<Response> response = round_trip(Response {Status::Ok, DfReply {1, 2, 3}, {}, DfCommand::name});
 
     ASSERT_TRUE(response.has_value());
-    EXPECT_EQ(response->cmd, "df");
+    EXPECT_EQ(response->cmd, DfCommand::name);
     ASSERT_TRUE(std::holds_alternative<DfReply>(response->body));
 
     const DfReply &df = std::get<DfReply>(response->body);
@@ -247,10 +247,10 @@ TEST(MessageResponseTest, DfRoundTrip)
 
 TEST(MessageResponseTest, DuRoundTrip)
 {
-    const std::optional<Response> response = round_trip(Response {Status::Ok, DuReply {42}, {}, "du"});
+    const std::optional<Response> response = round_trip(Response {Status::Ok, DuReply {42}, {}, DuCommand::name});
 
     ASSERT_TRUE(response.has_value());
-    EXPECT_EQ(response->cmd, "du");
+    EXPECT_EQ(response->cmd, DuCommand::name);
     ASSERT_TRUE(std::holds_alternative<DuReply>(response->body));
     EXPECT_EQ(std::get<DuReply>(response->body).size, 42u);
 }
