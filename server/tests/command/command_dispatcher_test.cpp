@@ -11,7 +11,6 @@
 #include "storage/file_tree.h"
 
 using Status  = Response::Status;
-using Names   = Response::Names;
 using RawData = std::vector<char>;
 
 class CommandDispatcherTest : public TempDirTest
@@ -28,8 +27,14 @@ TEST_F(CommandDispatcherTest, LsReturnsNames)
     const Response result = this->dispatcher.dispatch(LsCommand {""});
 
     ASSERT_EQ(result.status, Status::Ok);
-    ASSERT_TRUE(std::holds_alternative<Names>(result.body));
-    EXPECT_EQ(std::get<Names>(result.body), (Names {"a/", "f"}));
+    ASSERT_TRUE(std::holds_alternative<LsReply>(result.body));
+    EXPECT_EQ(std::get<LsReply>(result.body).entries, (std::vector<std::string> {"a/", "f"}));
+}
+
+TEST_F(CommandDispatcherTest, ResponseCarriesCmd)
+{
+    EXPECT_EQ(this->dispatcher.dispatch(LsCommand {""}).cmd, "ls");
+    EXPECT_EQ(this->dispatcher.dispatch(RmCommand {"missing"}).cmd, "rm");
 }
 
 TEST_F(CommandDispatcherTest, LsMissingFails)
@@ -110,7 +115,7 @@ TEST_F(CommandDispatcherTest, StatReturnsInfo)
 
     ASSERT_EQ(result.status, Status::Ok);
     ASSERT_TRUE(std::holds_alternative<StatReply>(result.body));
-    EXPECT_EQ(std::get<StatReply>(result.body).type, EntryType::File);
+    EXPECT_EQ(std::get<StatReply>(result.body).file_type, EntryType::File);
     EXPECT_EQ(std::get<StatReply>(result.body).size, 3u);
 }
 

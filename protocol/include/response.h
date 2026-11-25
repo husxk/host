@@ -11,9 +11,14 @@ enum class EntryType
     Directory,
 };
 
+struct LsReply
+{
+    std::vector<std::string> entries;
+};
+
 struct StatReply
 {
-    EntryType     type;
+    EntryType     file_type;
     std::uint64_t size;
     std::uint64_t mtime;
 };
@@ -37,12 +42,13 @@ struct Response
         Ok,
         MoreData,
         Failed,
+        Invalid,
     };
 
-    using Names = std::vector<std::string>;
-    using Body  = std::variant<std::monostate, Names, StatReply, DfReply, DuReply>;
+    using Body = std::variant<std::monostate, LsReply, StatReply, DfReply, DuReply>;
 
     Status            status;
     Body              body {};
     std::vector<char> payload {};
+    std::string       cmd {};
 };

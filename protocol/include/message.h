@@ -10,4 +10,4 @@ Frame                   encode_request(const Command &command);
 std::optional<Command>  decode_request(const Frame &frame);
 
 Frame                   encode_response(const Response &response);
-std::optional<Response> decode_response(const Command &request, const Frame &frame);
+std::optional<Response> decode_response(const Frame &frame);

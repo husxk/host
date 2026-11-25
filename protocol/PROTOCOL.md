@@ -48,12 +48,16 @@ Request:
 Response:
 
 ```json
-{"status": "ok" | "more_data" | "failed", ...results}
+{"cmd": "<name>", "status": "ok" | "more_data" | "failed" | "invalid", ...results}
 ```
 
 - Integers are unsigned 64-bit.
 - Paths are relative to the server root.
-- An unknown `cmd` or a missing argument yields `failed`; the connection stays open.
+- `cmd` repeats the `cmd` of the request. It is present in every response
+  except `invalid`.
+- `failed`: the command was executed and failed.
+- `invalid`: the request could not be decoded (invalid JSON, unknown `cmd`,
+  missing or ill-typed argument). The connection stays open.
 - Results are present only with `ok` and `more_data`.
 
 ### Commands
@@ -63,15 +67,19 @@ Response:
 | `ls`    | `path`                       | -               | `entries`                        | -                |
 | `show`  | `path`, `offset` (default 0) | -               | -                                | File bytes       |
 | `write` | `path`                       | Bytes to append | -                                | -                |
-| `stat`  | `path`                       | -               | `type`, `size`, `mtime`          | -                |
+| `stat`  | `path`                       | -               | `file_type`, `size`, `mtime`     | -                |
 | `mkdir` | `path`                       | -               | -                                | -                |
 | `mv`    | `src`, `dst`                 | -               | -                                | -                |
 | `rm`    | `path`                       | -               | -                                | -                |
 | `df`    | -                            | -               | `capacity`, `free`, `available`  | -                |
 | `du`    | `path`                       | -               | `size`                           | -                |
 
-- `entries`: array of `{"name": string, "type": "file" | "directory"}`.
-- `type`: `"file"` or `"directory"`.
+- Examples:
+  `{"cmd": "du", "status": "ok", "size": 3}`,
+  `{"cmd": "mkdir", "status": "failed"}`, `{"status": "invalid"}`.
+- `entries`: array of `{"name": string, "file_type": "file" | "directory"}`.
+  Currently implemented as an array of names, with directories suffixed by `/`.
+- `file_type`: `"file"` or `"directory"`.
 - `mtime`: seconds since the Unix epoch.
 - `show`: `more_data` means the file continues; request again with
   `offset` increased by the received `payload_size`.

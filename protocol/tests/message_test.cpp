@@ -34,14 +34,14 @@ bool decodes(const std::string &json, const Bytes &payload = {})
     return decode_request(Frame {json, payload}).has_value();
 }
 
-std::optional<Response> round_trip(const Command &request, const Response &response)
+std::optional<Response> round_trip(const Response &response)
 {
-    return decode_response(request, encode_response(response));
+    return decode_response(encode_response(response));
 }
 
-bool decodes_response(const Command &request, const std::string &json)
+bool decodes_response(const std::string &json)
 {
-    return decode_response(request, Frame {json, {}}).has_value();
+    return decode_response(Frame {json, {}}).has_value();
 }
 
 } // namespace
@@ -151,46 +151,62 @@ TEST(MessageRequestTest, WrongArgumentTypeFails)
 
 TEST(MessageResponseTest, OkWithoutResultsRoundTrip)
 {
-    const std::optional<Response> response = round_trip(RmCommand {"f"}, Response {Status::Ok});
+    const std::optional<Response> response = round_trip(Response {Status::Ok, {}, {}, "rm"});
 
     ASSERT_TRUE(response.has_value());
     EXPECT_EQ(response->status, Status::Ok);
+    EXPECT_EQ(response->cmd, "rm");
     EXPECT_TRUE(std::holds_alternative<std::monostate>(response->body));
     EXPECT_TRUE(response->payload.empty());
 }
 
 TEST(MessageResponseTest, FailedRoundTrip)
 {
-    const std::optional<Response> response = round_trip(StatCommand {"f"}, Response {Status::Failed});
+    const std::optional<Response> response = round_trip(Response {Status::Failed, {}, {}, "stat"});
 
     ASSERT_TRUE(response.has_value());
     EXPECT_EQ(response->status, Status::Failed);
+    EXPECT_EQ(response->cmd, "stat");
     EXPECT_TRUE(std::holds_alternative<std::monostate>(response->body));
+}
+
+TEST(MessageResponseTest, InvalidRoundTrip)
+{
+    const Frame                   frame    = encode_response(Response {Status::Invalid});
+    const std::optional<Response> response = decode_response(frame);
+
+    EXPECT_EQ(frame.json, R"({"status":"invalid"})");
+    ASSERT_TRUE(response.has_value());
+    EXPECT_EQ(response->status, Status::Invalid);
+    EXPECT_TRUE(response->cmd.empty());
 }
 
 TEST(MessageResponseTest, LsRoundTrip)
 {
-    const std::optional<Response> response = round_trip(LsCommand {"a"}, Response {Status::Ok, Response::Names {"d/", "f"}});
+    const std::optional<Response> response = round_trip(Response {Status::Ok, LsReply {{"d/", "f"}}, {}, "ls"});
 
     ASSERT_TRUE(response.has_value());
-    ASSERT_TRUE(std::holds_alternative<Response::Names>(response->body));
-    EXPECT_EQ(std::get<Response::Names>(response->body), (Response::Names {"d/", "f"}));
+    EXPECT_EQ(response->cmd, "ls");
+    ASSERT_TRUE(std::holds_alternative<LsReply>(response->body));
+    EXPECT_EQ(std::get<LsReply>(response->body).entries, (std::vector<std::string> {"d/", "f"}));
 }
 
 TEST(MessageResponseTest, LsEmptyRoundTrip)
 {
-    const std::optional<Response> response = round_trip(LsCommand {"a"}, Response {Status::Ok, Response::Names {}});
+    const std::optional<Response> response = round_trip(Response {Status::Ok, LsReply {}, {}, "ls"});
 
     ASSERT_TRUE(response.has_value());
-    ASSERT_TRUE(std::holds_alternative<Response::Names>(response->body));
-    EXPECT_TRUE(std::get<Response::Names>(response->body).empty());
+    EXPECT_EQ(response->cmd, "ls");
+    ASSERT_TRUE(std::holds_alternative<LsReply>(response->body));
+    EXPECT_TRUE(std::get<LsReply>(response->body).entries.empty());
 }
 
 TEST(MessageResponseTest, ShowRoundTrip)
 {
-    const std::optional<Response> response = round_trip(ShowCommand {"f"}, Response {Status::MoreData, {}, {'a', '\0', 'b'}});
+    const std::optional<Response> response = round_trip(Response {Status::MoreData, {}, {'a', '\0', 'b'}, "show"});
 
     ASSERT_TRUE(response.has_value());
+    EXPECT_EQ(response->cmd, "show");
     EXPECT_EQ(response->status, Status::MoreData);
     EXPECT_TRUE(std::holds_alternative<std::monostate>(response->body));
     EXPECT_EQ(response->payload, (Bytes {'a', '\0', 'b'}));
@@ -200,14 +216,15 @@ TEST(MessageResponseTest, StatRoundTrip)
 {
     for (const EntryType type : {EntryType::File, EntryType::Directory})
     {
-        const std::optional<Response> response = round_trip(StatCommand {"f"}, Response {Status::Ok, StatReply {type, 3, 1700000000}});
+        const std::optional<Response> response = round_trip(Response {Status::Ok, StatReply {type, 3, 1700000000}, {}, "stat"});
 
         ASSERT_TRUE(response.has_value());
+        EXPECT_EQ(response->cmd, "stat");
         ASSERT_TRUE(std::holds_alternative<StatReply>(response->body));
 
         const StatReply &stat = std::get<StatReply>(response->body);
 
-        EXPECT_EQ(stat.type, type);
+        EXPECT_EQ(stat.file_type, type);
         EXPECT_EQ(stat.size, 3u);
         EXPECT_EQ(stat.mtime, 1700000000u);
     }
@@ -215,9 +232,10 @@ TEST(MessageResponseTest, StatRoundTrip)
 
 TEST(MessageResponseTest, DfRoundTrip)
 {
-    const std::optional<Response> response = round_trip(DfCommand {}, Response {Status::Ok, DfReply {1, 2, 3}});
+    const std::optional<Response> response = round_trip(Response {Status::Ok, DfReply {1, 2, 3}, {}, "df"});
 
     ASSERT_TRUE(response.has_value());
+    EXPECT_EQ(response->cmd, "df");
     ASSERT_TRUE(std::holds_alternative<DfReply>(response->body));
 
     const DfReply &df = std::get<DfReply>(response->body);
@@ -229,47 +247,64 @@ TEST(MessageResponseTest, DfRoundTrip)
 
 TEST(MessageResponseTest, DuRoundTrip)
 {
-    const std::optional<Response> response = round_trip(DuCommand {"a"}, Response {Status::Ok, DuReply {42}});
+    const std::optional<Response> response = round_trip(Response {Status::Ok, DuReply {42}, {}, "du"});
 
     ASSERT_TRUE(response.has_value());
+    EXPECT_EQ(response->cmd, "du");
     ASSERT_TRUE(std::holds_alternative<DuReply>(response->body));
     EXPECT_EQ(std::get<DuReply>(response->body).size, 42u);
 }
 
 TEST(MessageResponseTest, InvalidJsonFails)
 {
-    EXPECT_FALSE(decodes_response(RmCommand {"f"}, "not json"));
+    EXPECT_FALSE(decodes_response("not json"));
 }
 
 TEST(MessageResponseTest, MissingStatusFails)
 {
-    EXPECT_FALSE(decodes_response(RmCommand {"f"}, R"({})"));
+    EXPECT_FALSE(decodes_response(R"({"cmd":"rm"})"));
 }
 
 TEST(MessageResponseTest, UnknownStatusFails)
 {
-    EXPECT_FALSE(decodes_response(RmCommand {"f"}, R"({"status":"no_such_status"})"));
+    EXPECT_FALSE(decodes_response(R"({"cmd":"rm","status":"no_such_status"})"));
+}
+
+TEST(MessageResponseTest, MissingCmdFails)
+{
+    EXPECT_FALSE(decodes_response(R"({"status":"ok"})"));
+    EXPECT_FALSE(decodes_response(R"({"status":"failed"})"));
+}
+
+TEST(MessageResponseTest, NonStringCmdFails)
+{
+    EXPECT_FALSE(decodes_response(R"({"cmd":1,"status":"ok"})"));
+}
+
+TEST(MessageResponseTest, UnknownCmdFails)
+{
+    EXPECT_FALSE(decodes_response(R"({"cmd":"no_such_command","status":"ok"})"));
 }
 
 TEST(MessageResponseTest, MissingResultFails)
 {
-    EXPECT_FALSE(decodes_response(LsCommand {"a"}, R"({"status":"ok"})"));
-    EXPECT_FALSE(decodes_response(StatCommand {"f"}, R"({"status":"ok","type":"file","size":1})"));
-    EXPECT_FALSE(decodes_response(DfCommand {}, R"({"status":"ok","capacity":1,"free":2})"));
-    EXPECT_FALSE(decodes_response(DuCommand {"a"}, R"({"status":"ok"})"));
+    EXPECT_FALSE(decodes_response(R"({"cmd":"ls","status":"ok"})"));
+    EXPECT_FALSE(decodes_response(R"({"cmd":"stat","status":"ok","file_type":"file","size":1})"));
+    EXPECT_FALSE(decodes_response(R"({"cmd":"df","status":"ok","capacity":1,"free":2})"));
+    EXPECT_FALSE(decodes_response(R"({"cmd":"du","status":"ok"})"));
 }
 
-TEST(MessageResponseTest, UnknownTypeFails)
+TEST(MessageResponseTest, UnknownFileTypeFails)
 {
-    EXPECT_FALSE(decodes_response(StatCommand {"f"}, R"({"status":"ok","type":"no_such_type","size":1,"mtime":1})"));
+    EXPECT_FALSE(decodes_response(R"({"cmd":"stat","status":"ok","file_type":"no_such_type","size":1,"mtime":1})"));
 }
 
 TEST(MessageResponseTest, NonStringEntryFails)
 {
-    EXPECT_FALSE(decodes_response(LsCommand {"a"}, R"({"status":"ok","entries":["a",1]})"));
+    EXPECT_FALSE(decodes_response(R"({"cmd":"ls","status":"ok","entries":["a",1]})"));
 }
 
 TEST(MessageResponseTest, FailedIgnoresResults)
 {
-    EXPECT_TRUE(decodes_response(DuCommand {"a"}, R"({"status":"failed"})"));
+    EXPECT_TRUE(decodes_response(R"({"cmd":"du","status":"failed"})"));
 }

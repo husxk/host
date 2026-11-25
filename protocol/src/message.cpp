@@ -136,6 +136,8 @@ const char *status_name(Response::Status status)
         return "more_data";
     case Response::Status::Failed:
         return "failed";
+    case Response::Status::Invalid:
+        return "invalid";
     }
 
     return "failed";
@@ -154,14 +156,14 @@ struct ResponseEncoder
     {
     }
 
-    void operator()(const Response::Names &names) const
+    void operator()(const LsReply &ls) const
     {
-        this->json.add("entries", names);
+        this->json.add("entries", ls.entries);
     }
 
     void operator()(const StatReply &stat) const
     {
-        this->json.add("type", type_name(stat.type));
+        this->json.add("file_type", type_name(stat.file_type));
         this->json.add("size", stat.size);
         this->json.add("mtime", stat.mtime);
     }
@@ -196,6 +198,11 @@ std::optional<Response::Status> parse_status(const std::string &name)
         return Response::Status::Failed;
     }
 
+    if (name == "invalid")
+    {
+        return Response::Status::Invalid;
+    }
+
     return std::nullopt;
 }
 
@@ -226,14 +233,14 @@ struct ResponseDecoder
 
     std::optional<Response::Body> operator()(const LsCommand &) const
     {
-        Response::Names names;
+        LsReply ls;
 
-        if (!this->json.get_string_array("entries", names))
+        if (!this->json.get_string_array("entries", ls.entries))
         {
             return std::nullopt;
         }
 
-        return names;
+        return ls;
     }
 
     std::optional<Response::Body> operator()(const StatCommand &) const
@@ -241,7 +248,7 @@ struct ResponseDecoder
         std::string name;
         StatReply   stat {};
 
-        if (!this->json.get_string("type", name) || !this->json.get_uint64("size", stat.size) ||
+        if (!this->json.get_string("file_type", name) || !this->json.get_uint64("size", stat.size) ||
             !this->json.get_uint64("mtime", stat.mtime))
         {
             return std::nullopt;
@@ -254,7 +261,7 @@ struct ResponseDecoder
             return std::nullopt;
         }
 
-        stat.type = *type;
+        stat.file_type = *type;
 
         return stat;
     }
@@ -324,13 +331,19 @@ Frame encode_response(const Response &response)
     JsonDocument json;
 
     json.reset_object();
+
+    if (response.status != Response::Status::Invalid)
+    {
+        json.add("cmd", response.cmd);
+    }
+
     json.add("status", status_name(response.status));
     std::visit(ResponseEncoder {json}, response.body);
 
     return {json.to_string(), response.payload};
 }
 
-std::optional<Response> decode_response(const Command &request, const Frame &frame)
+std::optional<Response> decode_response(const Frame &frame)
 {
     JsonDocument json;
     std::string  name;
@@ -347,17 +360,36 @@ std::optional<Response> decode_response(const Command &request, const Frame &fra
         return std::nullopt;
     }
 
-    if (*status == Response::Status::Failed)
+    if (*status == Response::Status::Invalid)
     {
         return Response {*status};
     }
 
-    std::optional<Response::Body> body = std::visit(ResponseDecoder {json}, request);
+    std::string cmd;
+
+    if (!json.get_string("cmd", cmd))
+    {
+        return std::nullopt;
+    }
+
+    const std::optional<Command> command = make_command(cmd);
+
+    if (!command)
+    {
+        return std::nullopt;
+    }
+
+    if (*status == Response::Status::Failed)
+    {
+        return Response {*status, {}, {}, std::move(cmd)};
+    }
+
+    std::optional<Response::Body> body = std::visit(ResponseDecoder {json}, *command);
 
     if (!body)
     {
         return std::nullopt;
     }
 
-    return Response {*status, std::move(*body), frame.payload};
+    return Response {*status, std::move(*body), frame.payload, std::move(cmd)};
 }

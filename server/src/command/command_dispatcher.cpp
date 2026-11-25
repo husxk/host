@@ -29,7 +29,16 @@ CommandDispatcher::CommandDispatcher(std::shared_ptr<FileTree> tree)
 
 Response CommandDispatcher::dispatch(const Command &cmd)
 {
-    return std::visit([this](const auto &c) { return this->handle(c); }, cmd);
+    return std::visit(
+        [this](const auto &c)
+        {
+            Response response = this->handle(c);
+
+            response.cmd = c.name;
+
+            return response;
+        },
+        cmd);
 }
 
 Response CommandDispatcher::handle(const LsCommand &cmd)
@@ -41,7 +50,7 @@ Response CommandDispatcher::handle(const LsCommand &cmd)
         return {Status::Failed};
     }
 
-    return {Status::Ok, std::move(*names)};
+    return {Status::Ok, LsReply {std::move(*names)}};
 }
 
 Response CommandDispatcher::handle(const ShowCommand &cmd)
