@@ -17,4 +17,5 @@ target_include_directories(${CLI_APP_NAME}
 target_link_libraries(${CLI_APP_NAME}
     PRIVATE
         host_common
+        host_protocol
 )
