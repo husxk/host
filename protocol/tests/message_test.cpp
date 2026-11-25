@@ -6,6 +6,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <rapidjson/document.h>
 
 #include "message.h"
 
@@ -27,6 +28,22 @@ T round_trip(const T &command)
     }
 
     return std::get<T>(*decoded);
+}
+
+::testing::AssertionResult same_json(const std::string &actual, const std::string &expected)
+{
+    rapidjson::Document a;
+    rapidjson::Document b;
+
+    a.Parse(actual.c_str());
+    b.Parse(expected.c_str());
+
+    if (a.HasParseError() || b.HasParseError() || a != b)
+    {
+        return ::testing::AssertionFailure() << actual << " != " << expected;
+    }
+
+    return ::testing::AssertionSuccess();
 }
 
 bool decodes(const std::string &json, const Bytes &payload = {})
@@ -175,7 +192,7 @@ TEST(MessageResponseTest, InvalidRoundTrip)
     const Frame                   frame    = encode_response(Response {Status::Invalid});
     const std::optional<Response> response = decode_response(frame);
 
-    EXPECT_EQ(frame.json, R"({"status":"invalid"})");
+    EXPECT_TRUE(same_json(frame.json, R"({"status":"invalid"})"));
     ASSERT_TRUE(response.has_value());
     EXPECT_EQ(response->status, Status::Invalid);
     EXPECT_TRUE(response->cmd.empty());
@@ -307,4 +324,67 @@ TEST(MessageResponseTest, NonStringEntryFails)
 TEST(MessageResponseTest, FailedIgnoresResults)
 {
     EXPECT_TRUE(decodes_response(R"({"cmd":"du","status":"failed"})"));
+}
+
+TEST(MessageEncodingTest, Requests)
+{
+    EXPECT_TRUE(same_json(encode_request(LsCommand {"a"}).json,
+                          R"({"cmd":"ls","path":"a"})"));
+
+    EXPECT_TRUE(same_json(encode_request(ShowCommand {"f", 7}).json,
+                          R"({"cmd":"show","path":"f","offset":7})"));
+
+    EXPECT_TRUE(same_json(encode_request(WriteCommand {"f", {'x'}}).json,
+                          R"({"cmd":"write","path":"f"})"));
+
+    EXPECT_TRUE(same_json(encode_request(StatCommand {"f"}).json,
+                          R"({"cmd":"stat","path":"f"})"));
+
+    EXPECT_TRUE(same_json(encode_request(MkdirCommand {"d"}).json,
+                          R"({"cmd":"mkdir","path":"d"})"));
+
+    EXPECT_TRUE(same_json(encode_request(MvCommand {"a", "b"}).json,
+                          R"({"cmd":"mv","src":"a","dst":"b"})"));
+
+    EXPECT_TRUE(same_json(encode_request(RmCommand {"f"}).json,
+                          R"({"cmd":"rm","path":"f"})"));
+
+    EXPECT_TRUE(same_json(encode_request(DfCommand {}).json,
+                          R"({"cmd":"df"})"));
+
+    EXPECT_TRUE(same_json(encode_request(DuCommand {"a"}).json,
+                          R"({"cmd":"du","path":"a"})"));
+}
+
+TEST(MessageEncodingTest, ResponsesWithoutResults)
+{
+    EXPECT_TRUE(same_json(encode_response(Response {Status::Ok, {}, {}, MkdirCommand::name}).json,
+                          R"({"cmd":"mkdir","status":"ok"})"));
+
+    EXPECT_TRUE(same_json(encode_response(Response {Status::MoreData, {}, {'x'}, ShowCommand::name}).json,
+                          R"({"cmd":"show","status":"more_data"})"));
+
+    EXPECT_TRUE(same_json(encode_response(Response {Status::Failed, {}, {}, RmCommand::name}).json,
+                          R"({"cmd":"rm","status":"failed"})"));
+
+    EXPECT_TRUE(same_json(encode_response(Response {Status::Invalid}).json,
+                          R"({"status":"invalid"})"));
+}
+
+TEST(MessageEncodingTest, ResponsesWithResults)
+{
+    EXPECT_TRUE(same_json(encode_response(Response {Status::Ok, LsReply {{"d/", "f"}}, {}, LsCommand::name}).json,
+                          R"({"cmd":"ls","status":"ok","entries":["d/","f"]})"));
+
+    EXPECT_TRUE(same_json(encode_response(Response {Status::Ok, StatReply {EntryType::File, 3, 7}, {}, StatCommand::name}).json,
+                          R"({"cmd":"stat","status":"ok","file_type":"file","size":3,"mtime":7})"));
+
+    EXPECT_TRUE(same_json(encode_response(Response {Status::Ok, StatReply {EntryType::Directory, 0, 7}, {}, StatCommand::name}).json,
+                          R"({"cmd":"stat","status":"ok","file_type":"directory","size":0,"mtime":7})"));
+
+    EXPECT_TRUE(same_json(encode_response(Response {Status::Ok, DfReply {1, 2, 3}, {}, DfCommand::name}).json,
+                          R"({"cmd":"df","status":"ok","capacity":1,"free":2,"available":3})"));
+
+    EXPECT_TRUE(same_json(encode_response(Response {Status::Ok, DuReply {3}, {}, DuCommand::name}).json,
+                          R"({"cmd":"du","status":"ok","size":3})"));
 }
