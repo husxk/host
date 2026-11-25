@@ -1,10 +1,14 @@
 #include <cstdio>
 #include <memory>
 #include <optional>
+#include <utility>
+#include <vector>
 
 #include "command/command_dispatcher.h"
 #include "config.h"
+#include "frame.h"
 #include "logger.h"
+#include "message.h"
 #include "session/local_session.h"
 #include "storage/file_tree.h"
 
@@ -34,9 +38,37 @@ bool write_all(LocalSession &session, const char *data, std::size_t n)
     return true;
 }
 
-void echo(LocalSession &session)
+Response handle(const Frame &frame, CommandDispatcher &dispatcher)
 {
-    char buf[4096];
+    const std::optional<Command> request = decode_request(frame);
+
+    if (!request)
+    {
+        Logger::warn("host: invalid request");
+        return Response {Response::Status::Invalid};
+    }
+
+    return dispatcher.dispatch(*request);
+}
+
+std::vector<char> encode(const Response &response)
+{
+    std::optional<std::vector<char>> bytes = encode_frame(encode_response(response));
+
+    if (!bytes)
+    {
+        Logger::warn("host: %s response too large", response.cmd.c_str());
+        bytes = encode_frame(encode_response(Response {Response::Status::Failed, {}, {}, response.cmd}));
+    }
+
+    return std::move(*bytes);
+}
+
+void serve(LocalSession &session, CommandDispatcher &dispatcher)
+{
+    FrameDecoder decoder;
+    Frame        frame;
+    char         buf[4096];
 
     while (session.wait(-1))
     {
@@ -47,9 +79,34 @@ void echo(LocalSession &session)
             continue;
         }
 
-        if (result.status != IoStatus::Ok || !write_all(session, buf, result.n))
+        if (result.status != IoStatus::Ok)
         {
             return;
+        }
+
+        decoder.feed(buf, result.n);
+
+        while (true)
+        {
+            const FrameDecoder::Status status = decoder.next(frame);
+
+            if (status == FrameDecoder::Status::Incomplete)
+            {
+                break;
+            }
+
+            if (status == FrameDecoder::Status::TooLarge)
+            {
+                Logger::error("host: frame too large, closing connection");
+                return;
+            }
+
+            const std::vector<char> bytes = encode(handle(frame, dispatcher));
+
+            if (!write_all(session, bytes.data(), bytes.size()))
+            {
+                return;
+            }
         }
     }
 }
@@ -83,7 +140,7 @@ int main()
 
     while (session->wait_and_accept())
     {
-        echo(*session);
+        serve(*session, *dispatcher);
         session->disconnect();
     }
 
