@@ -9,11 +9,14 @@
 #include "frame.h"
 #include "logger.h"
 #include "message.h"
+#include "options.h"
 #include "session/local_session.h"
 #include "storage/file_tree.h"
 
 namespace
 {
+
+constexpr const char default_config_path[] = "/etc/hostfs/hostfsd.json";
 
 bool write_all(LocalSession &session, const char *data, std::size_t n)
 {
@@ -44,7 +47,7 @@ Response handle(const Frame &frame, CommandDispatcher &dispatcher)
 
     if (!request)
     {
-        Logger::warn("host: invalid request");
+        Logger::warn("hostfsd: invalid request");
         return Response {Response::Status::Invalid};
     }
 
@@ -57,7 +60,7 @@ std::vector<char> encode(const Response &response)
 
     if (!bytes)
     {
-        Logger::warn("host: %s response too large", response.cmd.c_str());
+        Logger::warn("hostfsd: %s response too large", response.cmd.c_str());
         bytes = encode_frame(encode_response(Response {Response::Status::Failed, {}, {}, response.cmd}));
     }
 
@@ -97,7 +100,7 @@ void serve(LocalSession &session, CommandDispatcher &dispatcher)
 
             if (status == FrameDecoder::Status::TooLarge)
             {
-                Logger::error("host: frame too large, closing connection");
+                Logger::error("hostfsd: frame too large, closing connection");
                 return;
             }
 
@@ -113,17 +116,24 @@ void serve(LocalSession &session, CommandDispatcher &dispatcher)
 
 } // namespace
 
-int main()
+int main(int argc, char *argv[])
 {
     if (!Logger::init())
     {
-        std::fprintf(stderr, "host: failed to initialize logging\n");
+        std::fprintf(stderr, "hostfsd: failed to initialize logging\n");
+        return 1;
+    }
+
+    Options options(default_config_path);
+
+    if (!options.parse(argc, argv))
+    {
         return 1;
     }
 
     Config config;
 
-    if (!config.load("./config.json"))
+    if (!config.load(options.get_config_path()))
     {
         return 1;
     }

@@ -23,8 +23,8 @@ The container runs as your user, so build output stays owned by you.
 
 ## Native build
 
-| Target       | Description              |
-|--------------|--------------------------|
-| `make`       | Configure and build      |
-| `make run`   | Run `build/host`         |
-| `make clean` | Remove `build/`          |
+| Target       | Description                |
+|--------------|----------------------------|
+| `make`       | Configure and build        |
+| `make run`   | Run `build/server/hostfsd` |
+| `make clean` | Remove `build/`            |

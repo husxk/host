@@ -1,4 +1,4 @@
-set(APP_NAME host)
+set(APP_NAME hostfsd)
 set(CORE_NAME host_core)
 
 file(GLOB_RECURSE HOST_SOURCES

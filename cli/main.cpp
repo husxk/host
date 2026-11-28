@@ -6,19 +6,34 @@
 #include "client_config.h"
 #include "local_client.h"
 #include "logger.h"
+#include "options.h"
 #include "remote_dispatcher.h"
 
-int main()
+namespace
+{
+
+constexpr const char default_config_path[] = "/etc/hostfs/hostfs-cli.json";
+
+} // namespace
+
+int main(int argc, char *argv[])
 {
     if (!Logger::init())
     {
-        std::fprintf(stderr, "host-cli: failed to initialize logging\n");
+        std::fprintf(stderr, "hostfs-cli: failed to initialize logging\n");
+        return 1;
+    }
+
+    Options options(default_config_path);
+
+    if (!options.parse(argc, argv))
+    {
         return 1;
     }
 
     ClientConfig config;
 
-    if (!config.load("./cli.json"))
+    if (!config.load(options.get_config_path()))
     {
         return 1;
     }

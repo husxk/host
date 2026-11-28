@@ -5,4 +5,4 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_DIR="${BUILD_DIR:-build}"
 
 cd "$ROOT_DIR"
-exec "$BUILD_DIR/server/host" "$@"
+exec "$BUILD_DIR/server/hostfsd" --config config.json "$@"

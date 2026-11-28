@@ -1,4 +1,4 @@
-set(CLI_APP_NAME host-cli)
+set(CLI_APP_NAME hostfs-cli)
 
 file(GLOB_RECURSE CLI_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp

@@ -12,7 +12,7 @@ clean:
 	rm -rf $(BUILD_DIR) $(COVERAGE_DIR)
 
 run:
-	./$(BUILD_DIR)/server/host
+	./$(BUILD_DIR)/server/hostfsd --config config.json
 
 test: all
 	ctest --test-dir $(BUILD_DIR) --output-on-failure
