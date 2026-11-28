@@ -20,3 +20,7 @@ target_compile_options(${COMMON_NAME}
         -Wextra
         -Wpedantic
 )
+
+if(HOST_BUILD_TESTS)
+    add_subdirectory(tests)
+endif()
