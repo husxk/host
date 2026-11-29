@@ -120,6 +120,9 @@ LocalSession::LocalSession(LocalSession &&other) noexcept
     : listen_fd(std::exchange(other.listen_fd, -1))
     , client_fd(std::exchange(other.client_fd, -1))
     , socket_path(std::move(other.socket_path))
+    , decoder(std::move(other.decoder))
+    , out_buffer(std::move(other.out_buffer))
+    , out_sent(std::exchange(other.out_sent, 0))
 {
     other.socket_path.clear();
 }
@@ -137,23 +140,6 @@ LocalSession::~LocalSession()
     {
         ::unlink(this->socket_path.c_str());
     }
-}
-
-bool LocalSession::wait(int timeout_ms)
-{
-    pollfd pfd {};
-
-    pfd.fd     = this->connected() ? this->client_fd : this->listen_fd;
-    pfd.events = POLLIN;
-
-    const int ready = ::poll(&pfd, 1, timeout_ms);
-
-    if (ready < 0 && errno != EINTR)
-    {
-        Logger::error("local_session: poll: %s", std::strerror(errno));
-    }
-
-    return ready > 0;
 }
 
 bool LocalSession::accept()
@@ -182,30 +168,15 @@ bool LocalSession::accept()
     return true;
 }
 
-bool LocalSession::wait_and_accept()
-{
-    if (this->connected())
-    {
-        return false;
-    }
-
-    while (!this->accept())
-    {
-        if (!this->wait(-1))
-        {
-            return false;
-        }
-    }
-
-    return true;
-}
-
 void LocalSession::disconnect()
 {
     if (this->client_fd >= 0)
     {
         ::close(this->client_fd);
         this->client_fd = -1;
+        this->decoder   = FrameDecoder {};
+        this->out_buffer.clear();
+        this->out_sent = 0;
 
         Logger::info("local_session: client disconnected");
     }
@@ -214,6 +185,63 @@ void LocalSession::disconnect()
 bool LocalSession::connected() const
 {
     return this->client_fd >= 0;
+}
+
+int LocalSession::fd() const
+{
+    return this->connected() ? this->client_fd : this->listen_fd;
+}
+
+short LocalSession::events() const
+{
+    return this->has_pending_output() ? POLLOUT : POLLIN;
+}
+
+void LocalSession::on_readable()
+{
+    if (!this->connected())
+    {
+        this->accept();
+        return;
+    }
+
+    char           buf[LocalSession::read_chunk_size];
+    const IoResult result = this->read(buf, sizeof(buf));
+
+    if (result.status == IoStatus::Ok)
+    {
+        this->decoder.feed(buf, result.n);
+    }
+    else if (result.status != IoStatus::WouldBlock)
+    {
+        this->disconnect();
+    }
+}
+
+std::optional<Frame> LocalSession::next_frame()
+{
+    if (!this->connected())
+    {
+        return std::nullopt;
+    }
+
+    Frame frame;
+
+    switch (this->decoder.next(frame))
+    {
+    case FrameDecoder::Status::Ready:
+        return frame;
+
+    case FrameDecoder::Status::Incomplete:
+        return std::nullopt;
+
+    case FrameDecoder::Status::TooLarge:
+        Logger::error("local_session: frame too large, closing connection");
+        this->disconnect();
+        return std::nullopt;
+    }
+
+    return std::nullopt;
 }
 
 IoResult LocalSession::read(char *buf, std::size_t max)
@@ -234,4 +262,61 @@ IoResult LocalSession::write(const char *data, std::size_t n)
     }
 
     return socket_write(this->client_fd, data, n);
+}
+
+bool LocalSession::send(const Frame &frame)
+{
+    if (!this->connected())
+    {
+        return false;
+    }
+
+    const std::optional<std::vector<char>> bytes = encode_frame(frame);
+
+    if (!bytes)
+    {
+        Logger::error("local_session: frame too large to send");
+        return false;
+    }
+
+    this->out_buffer.insert(this->out_buffer.end(), bytes->begin(), bytes->end());
+
+    return this->flush();
+}
+
+void LocalSession::on_writable()
+{
+    this->flush();
+}
+
+bool LocalSession::has_pending_output() const
+{
+    return this->out_sent < this->out_buffer.size();
+}
+
+bool LocalSession::flush()
+{
+    while (this->has_pending_output())
+    {
+        const IoResult result = this->write(this->out_buffer.data() + this->out_sent,
+                                            this->out_buffer.size() - this->out_sent);
+
+        if (result.status == IoStatus::WouldBlock)
+        {
+            return true;
+        }
+
+        if (result.status != IoStatus::Ok)
+        {
+            this->disconnect();
+            return false;
+        }
+
+        this->out_sent += result.n;
+    }
+
+    this->out_buffer.clear();
+    this->out_sent = 0;
+
+    return true;
 }
