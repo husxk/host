@@ -1,8 +1,15 @@
+#include <cerrno>
+#include <cstddef>
 #include <cstdio>
+#include <cstring>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <utility>
 
+#include <signal.h>
+
+#include "application_events.h"
 #include "command/command_dispatcher.h"
 #include "config.h"
 #include "logger.h"
@@ -15,6 +22,63 @@ namespace
 {
 
 constexpr const char default_config_path[] = "/etc/hostfs/hostfsd.json";
+
+constexpr int stop_signals[] = {SIGINT, SIGTERM};
+
+ApplicationEvents *signal_events = nullptr;
+
+void on_stop_signal(int)
+{
+    signal_events->post(ApplicationEvents::Event::Stop);
+}
+
+class StopSignalGuard
+{
+public:
+    explicit StopSignalGuard(ApplicationEvents &events)
+    {
+        signal_events = &events;
+
+        struct sigaction action {};
+
+        action.sa_handler = on_stop_signal;
+        action.sa_flags   = SA_RESTART;
+        sigemptyset(&action.sa_mask);
+
+        for (std::size_t i = 0; i < std::size(stop_signals); ++i)
+        {
+            if (::sigaction(stop_signals[i], &action, &this->old_actions[i]) != 0)
+            {
+                Logger::error("hostfsd: sigaction: %s", std::strerror(errno));
+                return;
+            }
+
+            ++this->installed;
+        }
+    }
+
+    StopSignalGuard(const StopSignalGuard &)            = delete;
+    StopSignalGuard &operator=(const StopSignalGuard &) = delete;
+
+    ~StopSignalGuard()
+    {
+        for (std::size_t i = 0; i < this->installed; ++i)
+        {
+            ::sigaction(stop_signals[i], &this->old_actions[i], nullptr);
+        }
+
+        signal_events = nullptr;
+    }
+
+    bool ok() const
+    {
+        return this->installed == std::size(stop_signals);
+    }
+
+private:
+    struct sigaction old_actions[std::size(stop_signals)] {};
+    std::size_t      installed = 0;
+};
 
 } // namespace
 
@@ -40,6 +104,20 @@ int main(int argc, char *argv[])
         return 1;
     }
 
+    std::optional<ApplicationEvents> events = ApplicationEvents::open();
+
+    if (!events)
+    {
+        return 1;
+    }
+
+    const StopSignalGuard stop_signal_guard(*events);
+
+    if (!stop_signal_guard.ok())
+    {
+        return 1;
+    }
+
     std::optional<LocalSession> session = LocalSession::open(config.get_socket_path());
 
     if (!session)
@@ -50,9 +128,7 @@ int main(int argc, char *argv[])
     auto tree       = std::make_shared<FileTree>(config.get_root_path());
     auto dispatcher = std::make_shared<CommandDispatcher>(tree);
 
-    SessionManager manager(std::move(*session), dispatcher);
+    SessionManager manager(std::move(*session), dispatcher, *events);
 
-    manager.run();
-
-    return 1;
+    return manager.run() ? 0 : 1;
 }

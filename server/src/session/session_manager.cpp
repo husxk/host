@@ -43,24 +43,30 @@ Frame handle(const Frame &request, CommandDispatcher &dispatcher)
 
 } // namespace
 
-SessionManager::SessionManager(LocalSession session, std::shared_ptr<CommandDispatcher> dispatcher)
+SessionManager::SessionManager(LocalSession                       session,
+                               std::shared_ptr<CommandDispatcher> dispatcher,
+                               ApplicationEvents                 &events)
     : dispatcher(std::move(dispatcher))
+    , events(events)
 {
     assert(this->dispatcher);
 
     this->sessions.push_back(std::move(session));
 }
 
-void SessionManager::run()
+bool SessionManager::run()
 {
-    std::vector<pollfd> fds(this->sessions.size());
+    const std::size_t   events_index = this->sessions.size();
+    std::vector<pollfd> fds(events_index + 1);
 
     while (true)
     {
-        for (std::size_t i = 0; i < this->sessions.size(); ++i)
+        for (std::size_t i = 0; i < events_index; ++i)
         {
             fds[i] = {this->sessions[i].fd(), this->sessions[i].events(), 0};
         }
+
+        fds[events_index] = {this->events.read_fd(), POLLIN, 0};
 
         if (::poll(fds.data(), fds.size(), -1) < 0)
         {
@@ -70,10 +76,16 @@ void SessionManager::run()
             }
 
             Logger::error("session_manager: poll: %s", std::strerror(errno));
-            return;
+            return false;
         }
 
-        for (std::size_t i = 0; i < this->sessions.size(); ++i)
+        if (fds[events_index].revents != 0 && this->stop_requested())
+        {
+            Logger::info("session_manager: stopping");
+            return true;
+        }
+
+        for (std::size_t i = 0; i < events_index; ++i)
         {
             if (fds[i].revents != 0)
             {
@@ -81,6 +93,21 @@ void SessionManager::run()
             }
         }
     }
+}
+
+bool SessionManager::stop_requested()
+{
+    bool stop = false;
+
+    while (const std::optional<ApplicationEvents::Event> event = this->events.next())
+    {
+        if (*event == ApplicationEvents::Event::Stop)
+        {
+            stop = true;
+        }
+    }
+
+    return stop;
 }
 
 void SessionManager::process(LocalSession &session, short revents)
