@@ -1,18 +1,26 @@
 CMAKE ?= cmake
 BUILD_DIR ?= build
 COVERAGE_DIR ?= build-coverage
+STAGE_DIR ?= stage
+PREFIX ?= /usr
 
-.PHONY: all clean run test coverage
+.PHONY: all clean run test coverage stage
 
 all:
 	$(CMAKE) -S . -B $(BUILD_DIR)
 	$(CMAKE) --build $(BUILD_DIR) --parallel
 
 clean:
-	rm -rf $(BUILD_DIR) $(COVERAGE_DIR)
+	rm -rf $(BUILD_DIR) $(COVERAGE_DIR) $(STAGE_DIR)
 
 run:
 	./$(BUILD_DIR)/server/hostfsd --config config.json
+
+stage:
+	$(CMAKE) -S . -B $(BUILD_DIR) -DCMAKE_INSTALL_PREFIX=$(PREFIX)
+	$(CMAKE) --build $(BUILD_DIR) --parallel
+	rm -rf $(STAGE_DIR)
+	DESTDIR=$(abspath $(STAGE_DIR)) $(CMAKE) --install $(BUILD_DIR)
 
 test: all
 	ctest --test-dir $(BUILD_DIR) --output-on-failure

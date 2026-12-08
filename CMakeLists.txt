@@ -10,6 +10,15 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+include(GNUInstallDirs)
+
+set(HOSTFS_CONFIG_DIR "${CMAKE_INSTALL_FULL_SYSCONFDIR}/hostfs")
+
+# Fixed by systemd: StateDirectory= is always under /var/lib, RuntimeDirectory= under /run.
+set(HOSTFS_STATE_DIR   "/var/lib/hostfs")
+set(HOSTFS_RUNTIME_DIR "/run/hostfs")
+set(HOSTFS_SOCKET_PATH "${HOSTFS_RUNTIME_DIR}/hostfsd.sock")
+
 find_path(RAPIDJSON_INCLUDE_DIR rapidjson/document.h REQUIRED)
 
 option(HOST_BUILD_TESTS "Build tests" ON)
@@ -28,3 +37,12 @@ add_subdirectory(common)
 add_subdirectory(protocol)
 add_subdirectory(server)
 add_subdirectory(cli)
+
+configure_file(dist/hostfsd.json.in dist/hostfsd.json @ONLY)
+configure_file(dist/hostfs-cli.json.in dist/hostfs-cli.json @ONLY)
+
+install(FILES
+    ${CMAKE_CURRENT_BINARY_DIR}/dist/hostfsd.json
+    ${CMAKE_CURRENT_BINARY_DIR}/dist/hostfs-cli.json
+    DESTINATION ${HOSTFS_CONFIG_DIR}
+)

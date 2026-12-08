@@ -12,7 +12,7 @@
 namespace
 {
 
-constexpr const char default_config_path[] = "/etc/hostfs/hostfs-cli.json";
+constexpr const char default_config_path[] = HOSTFS_CONFIG_DIR "/hostfs-cli.json";
 
 } // namespace
 

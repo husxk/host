@@ -1,0 +1,4 @@
+{
+    "root_path": "@HOSTFS_STATE_DIR@",
+    "socket_path": "@HOSTFS_SOCKET_PATH@"
+}

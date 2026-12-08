@@ -36,6 +36,15 @@ target_link_libraries(${APP_NAME}
         ${CORE_NAME}
 )
 
+target_compile_definitions(${APP_NAME}
+    PRIVATE
+        HOSTFS_CONFIG_DIR="${HOSTFS_CONFIG_DIR}"
+)
+
+install(TARGETS ${APP_NAME}
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+)
+
 if(HOST_BUILD_TESTS)
     add_subdirectory(tests)
 endif()

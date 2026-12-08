@@ -21,7 +21,7 @@
 namespace
 {
 
-constexpr const char default_config_path[] = "/etc/hostfs/hostfsd.json";
+constexpr const char default_config_path[] = HOSTFS_CONFIG_DIR "/hostfsd.json";
 
 constexpr int stop_signals[] = {SIGINT, SIGTERM};
 
