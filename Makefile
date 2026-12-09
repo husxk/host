@@ -27,7 +27,7 @@ package: stage
 	name=hostfs-$$(cat $(BUILD_DIR)/version) && \
 	rm -rf $(PACKAGE_DIR) && \
 	mkdir -p $(PACKAGE_DIR)/$$name && \
-	cp -R $(STAGE_DIR)/. dist/install.sh $(PACKAGE_DIR)/$$name/
+	cp -R $(STAGE_DIR)/. dist/install.sh $(BUILD_DIR)/dist/uninstall.sh $(PACKAGE_DIR)/$$name/
 
 test: all
 	ctest --test-dir $(BUILD_DIR) --output-on-failure

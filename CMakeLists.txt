@@ -51,6 +51,7 @@ install(FILES
 )
 
 configure_file(dist/hostfsd.service.in dist/hostfsd.service @ONLY)
+configure_file(dist/uninstall.sh.in dist/uninstall.sh @ONLY)
 
 install(FILES
     ${CMAKE_CURRENT_BINARY_DIR}/dist/hostfsd.service

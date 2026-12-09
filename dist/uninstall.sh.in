@@ -1,0 +1,43 @@
+#!/bin/sh
+set -eu
+
+purge=0
+
+for arg in "$@"; do
+    case "$arg" in
+        --purge) purge=1 ;;
+        *) echo "usage: $0 [--purge]" >&2; exit 2 ;;
+    esac
+done
+
+if [ "$(id -u)" -ne 0 ]; then
+    echo "uninstall.sh: must be run as root" >&2
+    exit 1
+fi
+
+cd "$(dirname "$0")"
+
+if [ "$(pwd -P)" = / ] || [ ! -f install.sh ]; then
+    echo "uninstall.sh: must be run from the package directory" >&2
+    exit 1
+fi
+
+systemctl disable --now hostfsd.service 2>/dev/null || true
+
+find usr -type f | while read -r file; do
+    rm -f "/$file"
+done
+
+systemctl daemon-reload
+
+if [ "$purge" -eq 1 ]; then
+    rm -rf "@HOSTFS_CONFIG_DIR@" "@HOSTFS_STATE_DIR@"
+
+    if id -u "@HOSTFS_USER@" >/dev/null 2>&1; then
+        userdel "@HOSTFS_USER@"
+    fi
+
+    if getent group "@HOSTFS_USER@" >/dev/null; then
+        groupdel "@HOSTFS_USER@"
+    fi
+fi
