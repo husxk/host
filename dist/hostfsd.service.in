@@ -1,0 +1,22 @@
+[Unit]
+Description=hostfs file server daemon
+
+[Service]
+Type=exec
+ExecStart=@CMAKE_INSTALL_FULL_BINDIR@/hostfsd
+User=@HOSTFS_USER@
+Group=@HOSTFS_USER@
+StateDirectory=hostfs
+StateDirectoryMode=0700
+RuntimeDirectory=hostfs
+RuntimeDirectoryMode=0750
+Restart=on-failure
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+
+[Install]
+WantedBy=multi-user.target

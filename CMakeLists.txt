@@ -13,6 +13,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 include(GNUInstallDirs)
 
 set(HOSTFS_CONFIG_DIR "${CMAKE_INSTALL_FULL_SYSCONFDIR}/hostfs")
+set(HOSTFS_USER "_hostfs")
 
 # Fixed by systemd: StateDirectory= is always under /var/lib, RuntimeDirectory= under /run.
 set(HOSTFS_STATE_DIR   "/var/lib/hostfs")
@@ -45,4 +46,18 @@ install(FILES
     ${CMAKE_CURRENT_BINARY_DIR}/dist/hostfsd.json
     ${CMAKE_CURRENT_BINARY_DIR}/dist/hostfs-cli.json
     DESTINATION ${HOSTFS_CONFIG_DIR}
+)
+
+configure_file(dist/hostfsd.service.in dist/hostfsd.service @ONLY)
+
+install(FILES
+    ${CMAKE_CURRENT_BINARY_DIR}/dist/hostfsd.service
+    DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/system
+)
+
+configure_file(dist/hostfs.sysusers.conf.in dist/hostfs.sysusers.conf @ONLY)
+
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/dist/hostfs.sysusers.conf
+    DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/sysusers.d
+    RENAME hostfs.conf
 )
