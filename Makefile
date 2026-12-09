@@ -2,16 +2,17 @@ CMAKE ?= cmake
 BUILD_DIR ?= build
 COVERAGE_DIR ?= build-coverage
 STAGE_DIR ?= stage
+PACKAGE_DIR ?= package
 PREFIX ?= /usr
 
-.PHONY: all clean run test coverage stage
+.PHONY: all clean run test coverage stage package
 
 all:
 	$(CMAKE) -S . -B $(BUILD_DIR)
 	$(CMAKE) --build $(BUILD_DIR) --parallel
 
 clean:
-	rm -rf $(BUILD_DIR) $(COVERAGE_DIR) $(STAGE_DIR)
+	rm -rf $(BUILD_DIR) $(COVERAGE_DIR) $(STAGE_DIR) $(PACKAGE_DIR)
 
 run:
 	./$(BUILD_DIR)/server/hostfsd --config config.json
@@ -21,6 +22,12 @@ stage:
 	$(CMAKE) --build $(BUILD_DIR) --parallel
 	rm -rf $(STAGE_DIR)
 	DESTDIR=$(abspath $(STAGE_DIR)) $(CMAKE) --install $(BUILD_DIR)
+
+package: stage
+	name=hostfs-$$(cat $(BUILD_DIR)/version) && \
+	rm -rf $(PACKAGE_DIR) && \
+	mkdir -p $(PACKAGE_DIR)/$$name && \
+	cp -R $(STAGE_DIR)/. dist/install.sh $(PACKAGE_DIR)/$$name/
 
 test: all
 	ctest --test-dir $(BUILD_DIR) --output-on-failure
