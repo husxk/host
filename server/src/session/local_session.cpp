@@ -16,7 +16,7 @@
 namespace
 {
 
-constexpr mode_t socket_mode = 0600;
+constexpr mode_t socket_mode = 0660;
 
 bool make_address(const std::filesystem::path &path, sockaddr_un &addr)
 {

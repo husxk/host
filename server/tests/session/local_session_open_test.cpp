@@ -8,6 +8,7 @@
 
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -38,6 +39,18 @@ TEST_F(LocalSessionTest, OpenCreatesSocket)
 
     ASSERT_TRUE(session.has_value());
     EXPECT_TRUE(std::filesystem::is_socket(this->socket_path));
+}
+
+TEST_F(LocalSessionTest, OpenSetsSocketMode)
+{
+    const std::optional<LocalSession> session = LocalSession::open(this->socket_path);
+
+    ASSERT_TRUE(session.has_value());
+
+    struct stat st {};
+
+    ASSERT_EQ(::stat(this->socket_path.c_str(), &st), 0);
+    EXPECT_EQ(st.st_mode & 0777, 0660);
 }
 
 TEST_F(LocalSessionTest, OpenStartsDisconnected)
