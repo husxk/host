@@ -34,7 +34,7 @@ void expect_frame(const std::optional<Frame> &actual, const Frame &expected)
 
 } // namespace
 
-class LocalSessionSendTest : public OpenSessionTest
+class LocalSessionSendTest : public LocalSessionTest
 {
 protected:
     // Reads frames on the client side, giving the session a chance to flush whenever it can write.
@@ -83,21 +83,21 @@ protected:
     }
 };
 
-TEST_F(LocalSessionSendTest, SendWithoutClientFails)
+TEST_F(LocalSessionSendTest, SendAfterDisconnectFails)
 {
+    this->session->disconnect();
+
     EXPECT_FALSE(this->session->send(small_frame));
     EXPECT_FALSE(this->session->has_pending_output());
 }
 
 TEST_F(LocalSessionSendTest, SendDeliversFrame)
 {
-    const int client = this->accept_client(*this->session);
-
     EXPECT_TRUE(this->session->send(small_frame));
     EXPECT_FALSE(this->session->has_pending_output());
     EXPECT_EQ(this->session->events(), POLLIN);
 
-    const std::vector<Frame> frames = this->receive(client, 1);
+    const std::vector<Frame> frames = this->receive(this->client, 1);
 
     ASSERT_EQ(frames.size(), 1u);
     expect_frame(frames[0], small_frame);
@@ -105,14 +105,13 @@ TEST_F(LocalSessionSendTest, SendDeliversFrame)
 
 TEST_F(LocalSessionSendTest, SendBuffersWhenSocketIsFull)
 {
-    const int   client = this->accept_client(*this->session);
-    const Frame big    = big_frame();
+    const Frame big = big_frame();
 
     EXPECT_TRUE(this->session->send(big));
     EXPECT_TRUE(this->session->has_pending_output());
     EXPECT_EQ(this->session->events(), POLLOUT);
 
-    const std::vector<Frame> frames = this->receive(client, 1);
+    const std::vector<Frame> frames = this->receive(this->client, 1);
 
     ASSERT_EQ(frames.size(), 1u);
     expect_frame(frames[0], big);
@@ -122,14 +121,13 @@ TEST_F(LocalSessionSendTest, SendBuffersWhenSocketIsFull)
 
 TEST_F(LocalSessionSendTest, SendQueuesBehindPendingOutput)
 {
-    const int   client = this->accept_client(*this->session);
-    const Frame big    = big_frame();
+    const Frame big = big_frame();
 
     EXPECT_TRUE(this->session->send(big));
     ASSERT_TRUE(this->session->has_pending_output());
     EXPECT_TRUE(this->session->send(small_frame));
 
-    const std::vector<Frame> frames = this->receive(client, 2);
+    const std::vector<Frame> frames = this->receive(this->client, 2);
 
     ASSERT_EQ(frames.size(), 2u);
     expect_frame(frames[0], big);
@@ -138,8 +136,6 @@ TEST_F(LocalSessionSendTest, SendQueuesBehindPendingOutput)
 
 TEST_F(LocalSessionSendTest, SendTooLargeFrameFails)
 {
-    this->accept_client(*this->session);
-
     const Frame too_large {"{}", std::vector<char>(max_payload_size + 1)};
 
     EXPECT_FALSE(this->session->send(too_large));
@@ -149,9 +145,7 @@ TEST_F(LocalSessionSendTest, SendTooLargeFrameFails)
 
 TEST_F(LocalSessionSendTest, SendToClosedClientDisconnects)
 {
-    const int client = this->accept_client(*this->session);
-
-    this->close_client(client);
+    this->close_client(this->client);
 
     EXPECT_FALSE(this->session->send(small_frame));
     EXPECT_FALSE(this->session->connected());
@@ -159,12 +153,10 @@ TEST_F(LocalSessionSendTest, SendToClosedClientDisconnects)
 
 TEST_F(LocalSessionSendTest, OnWritableToClosedClientDisconnects)
 {
-    const int client = this->accept_client(*this->session);
-
     EXPECT_TRUE(this->session->send(big_frame()));
     ASSERT_TRUE(this->session->has_pending_output());
 
-    this->close_client(client);
+    this->close_client(this->client);
 
     ASSERT_TRUE(wait_ready(*this->session));
     this->session->on_writable();
@@ -175,8 +167,6 @@ TEST_F(LocalSessionSendTest, OnWritableToClosedClientDisconnects)
 
 TEST_F(LocalSessionSendTest, DisconnectClearsPendingOutput)
 {
-    this->accept_client(*this->session);
-
     EXPECT_TRUE(this->session->send(big_frame()));
     ASSERT_TRUE(this->session->has_pending_output());
 

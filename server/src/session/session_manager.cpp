@@ -5,6 +5,7 @@
 #include <cstring>
 #include <optional>
 #include <utility>
+#include <vector>
 
 #include <poll.h>
 
@@ -43,30 +44,34 @@ Frame handle(const Frame &request, CommandDispatcher &dispatcher)
 
 } // namespace
 
-SessionManager::SessionManager(LocalSession                       session,
+SessionManager::SessionManager(LocalListener                      listener,
                                std::shared_ptr<CommandDispatcher> dispatcher,
                                ApplicationEvents                 &events)
-    : dispatcher(std::move(dispatcher))
+    : listener(std::move(listener))
+    , dispatcher(std::move(dispatcher))
     , events(events)
 {
     assert(this->dispatcher);
-
-    this->sessions.push_back(std::move(session));
 }
 
 bool SessionManager::run()
 {
-    const std::size_t   events_index = this->sessions.size();
-    std::vector<pollfd> fds(events_index + 1);
+    std::vector<pollfd> fds;
 
     while (true)
     {
-        for (std::size_t i = 0; i < events_index; ++i)
+        const std::size_t listener_index = this->sessions.size();
+        const std::size_t events_index   = listener_index + 1;
+
+        fds.resize(this->sessions.size() + 2);
+
+        for (std::size_t i = 0; i < listener_index; ++i)
         {
             fds[i] = {this->sessions[i].fd(), this->sessions[i].events(), 0};
         }
 
-        fds[events_index] = {this->events.read_fd(), POLLIN, 0};
+        fds[listener_index] = {this->listener.fd(), POLLIN, 0};
+        fds[events_index]   = {this->events.read_fd(), POLLIN, 0};
 
         if (::poll(fds.data(), fds.size(), -1) < 0)
         {
@@ -85,14 +90,39 @@ bool SessionManager::run()
             return true;
         }
 
-        for (std::size_t i = 0; i < events_index; ++i)
+        for (std::size_t i = 0; i < listener_index; ++i)
         {
             if (fds[i].revents != 0)
             {
                 this->process(this->sessions[i], fds[i].revents);
             }
         }
+
+        std::erase_if(this->sessions, [](const LocalSession &session) { return !session.connected(); });
+
+        if (fds[listener_index].revents != 0)
+        {
+            this->accept();
+        }
     }
+}
+
+void SessionManager::accept()
+{
+    std::optional<LocalSession> session = this->listener.accept();
+
+    if (!session)
+    {
+        return;
+    }
+
+    if (this->sessions.size() >= SessionManager::max_sessions)
+    {
+        Logger::warn("session_manager: too many clients, closing connection");
+        return;
+    }
+
+    this->sessions.push_back(std::move(*session));
 }
 
 bool SessionManager::stop_requested()

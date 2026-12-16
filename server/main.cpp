@@ -14,7 +14,7 @@
 #include "config.h"
 #include "logger.h"
 #include "options.h"
-#include "session/local_session.h"
+#include "session/local_listener.h"
 #include "session/session_manager.h"
 #include "storage/file_tree.h"
 
@@ -118,9 +118,9 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    std::optional<LocalSession> session = LocalSession::open(config.get_socket_path());
+    std::optional<LocalListener> listener = LocalListener::open(config.get_socket_path());
 
-    if (!session)
+    if (!listener)
     {
         return 1;
     }
@@ -128,7 +128,7 @@ int main(int argc, char *argv[])
     auto tree       = std::make_shared<FileTree>(config.get_root_path());
     auto dispatcher = std::make_shared<CommandDispatcher>(tree);
 
-    SessionManager manager(std::move(*session), dispatcher, *events);
+    SessionManager manager(std::move(*listener), dispatcher, *events);
 
     return manager.run() ? 0 : 1;
 }

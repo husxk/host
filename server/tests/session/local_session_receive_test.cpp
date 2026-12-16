@@ -38,38 +38,27 @@ std::vector<char> prefix(std::uint32_t json_size, std::uint32_t payload_size)
 
 } // namespace
 
-class LocalSessionReceiveTest : public OpenSessionTest
+class LocalSessionReceiveTest : public LocalSessionTest
 {
 };
 
-TEST_F(LocalSessionReceiveTest, OnReadableAcceptsClient)
+TEST_F(LocalSessionReceiveTest, NextFrameAfterDisconnectReturnsNothing)
 {
-    const int listen_fd = this->session->fd();
+    send_raw(this->client, frame_bytes(second_frame));
+    pump(*this->session);
+    this->session->disconnect();
 
-    this->accept_client(*this->session);
-
-    EXPECT_TRUE(this->session->connected());
-    EXPECT_NE(this->session->fd(), listen_fd);
-    EXPECT_EQ(this->session->events(), POLLIN);
-}
-
-TEST_F(LocalSessionReceiveTest, NextFrameWithoutClientReturnsNothing)
-{
     EXPECT_FALSE(this->session->next_frame().has_value());
 }
 
 TEST_F(LocalSessionReceiveTest, NextFrameWithoutDataReturnsNothing)
 {
-    this->accept_client(*this->session);
-
     EXPECT_FALSE(this->session->next_frame().has_value());
 }
 
 TEST_F(LocalSessionReceiveTest, ReceivesFrame)
 {
-    const int client = this->accept_client(*this->session);
-
-    send_raw(client, frame_bytes(second_frame));
+    send_raw(this->client, frame_bytes(second_frame));
     pump(*this->session);
 
     expect_frame(this->session->next_frame(), second_frame);
@@ -78,16 +67,15 @@ TEST_F(LocalSessionReceiveTest, ReceivesFrame)
 
 TEST_F(LocalSessionReceiveTest, ReceivesFrameSplitAcrossReads)
 {
-    const int               client = this->accept_client(*this->session);
-    const std::vector<char> bytes  = frame_bytes(second_frame);
-    const std::size_t       half   = bytes.size() / 2;
+    const std::vector<char> bytes = frame_bytes(second_frame);
+    const std::size_t       half  = bytes.size() / 2;
 
-    send_raw(client, {bytes.begin(), bytes.begin() + half});
+    send_raw(this->client, {bytes.begin(), bytes.begin() + half});
     pump(*this->session);
 
     EXPECT_FALSE(this->session->next_frame().has_value());
 
-    send_raw(client, {bytes.begin() + half, bytes.end()});
+    send_raw(this->client, {bytes.begin() + half, bytes.end()});
     pump(*this->session);
 
     expect_frame(this->session->next_frame(), second_frame);
@@ -95,13 +83,12 @@ TEST_F(LocalSessionReceiveTest, ReceivesFrameSplitAcrossReads)
 
 TEST_F(LocalSessionReceiveTest, ReceivesTwoFramesInOneRead)
 {
-    const int         client = this->accept_client(*this->session);
     std::vector<char> bytes  = frame_bytes(first_frame);
     std::vector<char> second = frame_bytes(second_frame);
 
     bytes.insert(bytes.end(), second.begin(), second.end());
 
-    send_raw(client, bytes);
+    send_raw(this->client, bytes);
     pump(*this->session);
 
     expect_frame(this->session->next_frame(), first_frame);
@@ -111,40 +98,18 @@ TEST_F(LocalSessionReceiveTest, ReceivesTwoFramesInOneRead)
 
 TEST_F(LocalSessionReceiveTest, TooLargeFrameDisconnects)
 {
-    const int listen_fd = this->session->fd();
-    const int client    = this->accept_client(*this->session);
-
-    send_raw(client, prefix(max_json_size + 1, 0));
+    send_raw(this->client, prefix(max_json_size + 1, 0));
     pump(*this->session);
 
     EXPECT_FALSE(this->session->next_frame().has_value());
     EXPECT_FALSE(this->session->connected());
-    EXPECT_EQ(this->session->fd(), listen_fd);
+    EXPECT_LT(this->session->fd(), 0);
 }
 
 TEST_F(LocalSessionReceiveTest, ClientHangupDisconnects)
 {
-    const int client = this->accept_client(*this->session);
-
-    this->close_client(client);
+    this->close_client(this->client);
     pump(*this->session);
 
     EXPECT_FALSE(this->session->connected());
-}
-
-TEST_F(LocalSessionReceiveTest, DisconnectResetsDecoder)
-{
-    const int               first = this->accept_client(*this->session);
-    const std::vector<char> bytes = frame_bytes(first_frame);
-
-    send_raw(first, {bytes.begin(), bytes.begin() + bytes.size() / 2});
-    pump(*this->session);
-    this->session->disconnect();
-
-    const int second = this->accept_client(*this->session);
-
-    send_raw(second, frame_bytes(second_frame));
-    pump(*this->session);
-
-    expect_frame(this->session->next_frame(), second_frame);
 }
