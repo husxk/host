@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "logger.h"
+#include "session/local_session.h"
 
 namespace
 {
@@ -140,7 +141,7 @@ int LocalListener::fd() const
     return this->listen_fd;
 }
 
-std::optional<LocalSession> LocalListener::accept(std::shared_ptr<CommandDispatcher> dispatcher)
+std::unique_ptr<Session> LocalListener::accept(std::shared_ptr<CommandDispatcher> dispatcher)
 {
     const int fd = ::accept4(this->listen_fd, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
 
@@ -151,10 +152,10 @@ std::optional<LocalSession> LocalListener::accept(std::shared_ptr<CommandDispatc
             Logger::error("local_listener: accept: %s", std::strerror(errno));
         }
 
-        return std::nullopt;
+        return nullptr;
     }
 
     Logger::info("local_listener: client connected");
 
-    return LocalSession(fd, std::move(dispatcher));
+    return std::make_unique<LocalSession>(fd, std::move(dispatcher));
 }

@@ -20,7 +20,7 @@
 #include "frame.h"
 #include "message.h"
 #include "session/local_listener.h"
-#include "session/local_session.h"
+#include "session/session.h"
 #include "storage/file_tree.h"
 
 class LocalSocketTest : public TempDirTest
@@ -131,10 +131,9 @@ protected:
 
         this->client = this->connect_client();
 
-        std::optional<LocalSession> accepted = this->accept_session();
+        this->session = this->accept_session();
 
-        ASSERT_TRUE(accepted.has_value());
-        this->session.emplace(std::move(*accepted));
+        ASSERT_NE(this->session, nullptr);
     }
 
     void TearDown() override
@@ -145,17 +144,17 @@ protected:
         LocalSocketTest::TearDown();
     }
 
-    std::optional<LocalSession> accept_session()
+    std::unique_ptr<Session> accept_session()
     {
         if (!wait_ready(this->listener->fd(), POLLIN))
         {
-            return std::nullopt;
+            return nullptr;
         }
 
         return this->listener->accept(this->dispatcher);
     }
 
-    static void pump(LocalSession &session)
+    static void pump(Session &session)
     {
         pollfd pfd {session.fd(), session.events(), 0};
 
@@ -164,7 +163,7 @@ protected:
     }
 
     // Drives the session until the client has received count responses.
-    static std::vector<Response> pump_responses(LocalSession &session, int client, std::size_t count)
+    static std::vector<Response> pump_responses(Session &session, int client, std::size_t count)
     {
         FrameDecoder          decoder;
         std::vector<Response> responses;
@@ -214,6 +213,6 @@ protected:
     }
 
     std::optional<LocalListener> listener;
-    std::optional<LocalSession>  session;
+    std::unique_ptr<Session>     session;
     int                          client = -1;
 };

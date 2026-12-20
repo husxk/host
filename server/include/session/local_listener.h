@@ -5,7 +5,7 @@
 #include <optional>
 
 #include "command/command_dispatcher.h"
-#include "session/local_session.h"
+#include "session/session.h"
 
 class LocalListener
 {
@@ -22,7 +22,7 @@ public:
 
     int fd() const;
 
-    std::optional<LocalSession> accept(std::shared_ptr<CommandDispatcher> dispatcher);
+    std::unique_ptr<Session> accept(std::shared_ptr<CommandDispatcher> dispatcher);
 
 private:
     LocalListener(int listen_fd, Path socket_path);

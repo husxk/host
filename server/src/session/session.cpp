@@ -14,31 +14,6 @@ Session::Session(int client_fd, std::shared_ptr<CommandDispatcher> dispatcher)
 {
 }
 
-Session::Session(Session &&other) noexcept
-    : client_fd(std::exchange(other.client_fd, -1))
-    , dispatcher(std::move(other.dispatcher))
-    , decoder(std::move(other.decoder))
-    , out_buffer(std::move(other.out_buffer))
-    , out_sent(std::exchange(other.out_sent, 0))
-{
-}
-
-Session &Session::operator=(Session &&other) noexcept
-{
-    if (this != &other)
-    {
-        this->disconnect();
-
-        this->client_fd  = std::exchange(other.client_fd, -1);
-        this->dispatcher = std::move(other.dispatcher);
-        this->decoder    = std::move(other.decoder);
-        this->out_buffer = std::move(other.out_buffer);
-        this->out_sent   = std::exchange(other.out_sent, 0);
-    }
-
-    return *this;
-}
-
 Session::~Session()
 {
     this->disconnect();

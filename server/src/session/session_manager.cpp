@@ -34,7 +34,7 @@ bool SessionManager::run()
 
         for (std::size_t i = 0; i < listener_index; ++i)
         {
-            fds[i] = {this->sessions[i].fd(), this->sessions[i].events(), 0};
+            fds[i] = {this->sessions[i]->fd(), this->sessions[i]->events(), 0};
         }
 
         fds[listener_index] = {this->listener.fd(), POLLIN, 0};
@@ -61,11 +61,11 @@ bool SessionManager::run()
         {
             if (fds[i].revents != 0)
             {
-                this->process(this->sessions[i], fds[i].revents);
+                this->process(*this->sessions[i], fds[i].revents);
             }
         }
 
-        std::erase_if(this->sessions, [](const LocalSession &session) { return !session.connected(); });
+        std::erase_if(this->sessions, [](const std::unique_ptr<Session> &session) { return !session->connected(); });
 
         if (fds[listener_index].revents != 0)
         {
@@ -76,7 +76,7 @@ bool SessionManager::run()
 
 void SessionManager::accept()
 {
-    std::optional<LocalSession> session = this->listener.accept(this->dispatcher);
+    std::unique_ptr<Session> session = this->listener.accept(this->dispatcher);
 
     if (!session)
     {
@@ -89,7 +89,7 @@ void SessionManager::accept()
         return;
     }
 
-    this->sessions.push_back(std::move(*session));
+    this->sessions.push_back(std::move(session));
 }
 
 bool SessionManager::stop_requested()
@@ -107,7 +107,7 @@ bool SessionManager::stop_requested()
     return stop;
 }
 
-void SessionManager::process(LocalSession &session, short revents)
+void SessionManager::process(Session &session, short revents)
 {
     session.handle(revents);
 }

@@ -25,8 +25,6 @@ public:
 
 protected:
     Session(int client_fd, std::shared_ptr<CommandDispatcher> dispatcher);
-    Session(Session &&other) noexcept;
-    Session &operator=(Session &&other) noexcept;
 
     virtual IoResult read(char *buf, std::size_t max)       = 0;
     virtual IoResult write(const char *data, std::size_t n) = 0;
