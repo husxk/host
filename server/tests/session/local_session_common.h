@@ -2,6 +2,7 @@
 
 #include <cstring>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -14,15 +15,27 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include "command/command_dispatcher.h"
 #include "common/temp_dir_test.h"
 #include "frame.h"
+#include "message.h"
 #include "session/local_listener.h"
 #include "session/local_session.h"
+#include "storage/file_tree.h"
 
 class LocalSocketTest : public TempDirTest
 {
 protected:
     static constexpr int wait_timeout_ms = 1000;
+
+    void SetUp() override
+    {
+        TempDirTest::SetUp();
+
+        std::filesystem::create_directories(this->root_path);
+
+        this->dispatcher = std::make_shared<CommandDispatcher>(std::make_shared<FileTree>(this->root_path));
+    }
 
     void TearDown() override
     {
@@ -72,17 +85,6 @@ protected:
         return ::poll(&pfd, 1, wait_timeout_ms) > 0;
     }
 
-    static bool wait_ready(const LocalSession &session)
-    {
-        return wait_ready(session.fd(), session.events());
-    }
-
-    static void pump(LocalSession &session)
-    {
-        ASSERT_TRUE(wait_ready(session));
-        session.on_readable();
-    }
-
     static void send_raw(int fd, const std::vector<char> &bytes)
     {
         ASSERT_EQ(::send(fd, bytes.data(), bytes.size(), MSG_NOSIGNAL), static_cast<ssize_t>(bytes.size()));
@@ -97,8 +99,22 @@ protected:
         return bytes.value_or(std::vector<char> {});
     }
 
-    std::filesystem::path socket_path = this->path("s.sock");
-    std::vector<int>      client_fds;
+    static std::vector<char> request_bytes(const Command &command)
+    {
+        return frame_bytes(encode_request(command));
+    }
+
+    static bool has_data(int fd)
+    {
+        char buf;
+
+        return ::recv(fd, &buf, sizeof(buf), MSG_DONTWAIT | MSG_PEEK) > 0;
+    }
+
+    std::filesystem::path              socket_path = this->path("s.sock");
+    std::filesystem::path              root_path   = this->path("root");
+    std::shared_ptr<CommandDispatcher> dispatcher;
+    std::vector<int>                   client_fds;
 };
 
 class LocalSessionTest : public LocalSocketTest
@@ -136,7 +152,65 @@ protected:
             return std::nullopt;
         }
 
-        return this->listener->accept();
+        return this->listener->accept(this->dispatcher);
+    }
+
+    static void pump(LocalSession &session)
+    {
+        pollfd pfd {session.fd(), session.events(), 0};
+
+        ASSERT_GT(::poll(&pfd, 1, wait_timeout_ms), 0);
+        session.handle(pfd.revents);
+    }
+
+    // Drives the session until the client has received count responses.
+    static std::vector<Response> pump_responses(LocalSession &session, int client, std::size_t count)
+    {
+        FrameDecoder          decoder;
+        std::vector<Response> responses;
+        char                  buf[4096];
+
+        while (responses.size() < count)
+        {
+            Frame frame;
+
+            if (decoder.next(frame) == FrameDecoder::Status::Ready)
+            {
+                const std::optional<Response> response = decode_response(frame);
+
+                EXPECT_TRUE(response.has_value());
+                responses.push_back(response.value_or(Response {Response::Status::Invalid}));
+                continue;
+            }
+
+            pollfd fds[] {{session.fd(), session.events(), 0}, {client, POLLIN, 0}};
+
+            if (::poll(fds, 2, wait_timeout_ms) <= 0)
+            {
+                ADD_FAILURE() << "timed out waiting for response " << responses.size();
+                break;
+            }
+
+            if (fds[0].revents != 0)
+            {
+                session.handle(fds[0].revents);
+            }
+
+            if (fds[1].revents & POLLIN)
+            {
+                const ssize_t n = ::recv(client, buf, sizeof(buf), MSG_DONTWAIT);
+
+                if (n <= 0)
+                {
+                    ADD_FAILURE() << "client connection closed";
+                    break;
+                }
+
+                decoder.feed(buf, static_cast<std::size_t>(n));
+            }
+        }
+
+        return responses;
     }
 
     std::optional<LocalListener> listener;

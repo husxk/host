@@ -27,9 +27,14 @@ std::uint32_t get_u32(const char *in)
 
 } // namespace
 
+bool frame_fits(const Frame &frame)
+{
+    return frame.json.size() <= max_json_size && frame.payload.size() <= max_payload_size;
+}
+
 std::optional<std::vector<char>> encode_frame(const Frame &frame)
 {
-    if (frame.json.size() > max_json_size || frame.payload.size() > max_payload_size)
+    if (!frame_fits(frame))
     {
         return std::nullopt;
     }

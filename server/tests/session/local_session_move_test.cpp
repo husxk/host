@@ -13,7 +13,14 @@
 namespace
 {
 
-const Frame frame {R"({"cmd":"ls","path":""})", {}};
+const LsCommand ls {""};
+
+void expect_ls_ok(const std::vector<Response> &responses)
+{
+    ASSERT_EQ(responses.size(), 1u);
+    EXPECT_EQ(responses[0].status, Response::Status::Ok);
+    EXPECT_EQ(responses[0].cmd, LsCommand::name);
+}
 
 } // namespace
 
@@ -24,7 +31,7 @@ class LocalSessionMoveTest : public LocalSessionTest
 TEST_F(LocalSessionMoveTest, MoveConstructTransfersConnection)
 {
     const int               fd    = this->session->fd();
-    const std::vector<char> bytes = frame_bytes(frame);
+    const std::vector<char> bytes = request_bytes(ls);
     const std::size_t       half  = bytes.size() / 2;
 
     send_raw(this->client, {bytes.begin(), bytes.begin() + half});
@@ -36,17 +43,13 @@ TEST_F(LocalSessionMoveTest, MoveConstructTransfersConnection)
     EXPECT_EQ(target.fd(), fd);
     EXPECT_FALSE(this->session->connected());
     EXPECT_LT(this->session->fd(), 0);
-    EXPECT_FALSE(this->session->has_pending_output());
+    EXPECT_EQ(this->session->events(), POLLIN);
 
     this->session.reset();
 
     send_raw(this->client, {bytes.begin() + half, bytes.end()});
-    pump(target);
 
-    const std::optional<Frame> received = target.next_frame();
-
-    ASSERT_TRUE(received.has_value());
-    EXPECT_EQ(received->json, frame.json);
+    expect_ls_ok(pump_responses(target, this->client, 1));
 }
 
 TEST_F(LocalSessionMoveTest, MoveAssignClosesOwnConnection)
@@ -72,11 +75,7 @@ TEST_F(LocalSessionMoveTest, MoveAssignClosesOwnConnection)
     ASSERT_TRUE(wait_ready(this->client, POLLIN));
     EXPECT_EQ(::recv(this->client, &buf, sizeof(buf), MSG_DONTWAIT), 0);
 
-    send_raw(second_client, frame_bytes(frame));
-    pump(*this->session);
+    send_raw(second_client, request_bytes(ls));
 
-    const std::optional<Frame> received = this->session->next_frame();
-
-    ASSERT_TRUE(received.has_value());
-    EXPECT_EQ(received->json, frame.json);
+    expect_ls_ok(pump_responses(*this->session, second_client, 1));
 }

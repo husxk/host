@@ -80,7 +80,7 @@ TEST_F(LocalListenerTest, OpenReplacesStaleSocket)
     this->connect_client();
 
     ASSERT_TRUE(wait_ready(listener->fd(), POLLIN));
-    EXPECT_TRUE(listener->accept().has_value());
+    EXPECT_TRUE(listener->accept(this->dispatcher).has_value());
 }
 
 TEST_F(LocalListenerTest, OpenFailsWhenInUse)
@@ -128,7 +128,7 @@ TEST_F(LocalListenerTest, AcceptWithoutClientReturnsNothing)
     std::optional<LocalListener> listener = LocalListener::open(this->socket_path);
 
     ASSERT_TRUE(listener.has_value());
-    EXPECT_FALSE(listener->accept().has_value());
+    EXPECT_FALSE(listener->accept(this->dispatcher).has_value());
 }
 
 TEST_F(LocalListenerTest, AcceptReturnsConnectedSession)
@@ -141,14 +141,13 @@ TEST_F(LocalListenerTest, AcceptReturnsConnectedSession)
 
     ASSERT_TRUE(wait_ready(listener->fd(), POLLIN));
 
-    const std::optional<LocalSession> session = listener->accept();
+    const std::optional<LocalSession> session = listener->accept(this->dispatcher);
 
     ASSERT_TRUE(session.has_value());
     EXPECT_TRUE(session->connected());
     EXPECT_GE(session->fd(), 0);
     EXPECT_NE(session->fd(), listener->fd());
     EXPECT_EQ(session->events(), POLLIN);
-    EXPECT_FALSE(session->has_pending_output());
 }
 
 TEST_F(LocalListenerTest, AcceptsMultipleClients)
@@ -162,8 +161,8 @@ TEST_F(LocalListenerTest, AcceptsMultipleClients)
 
     ASSERT_TRUE(wait_ready(listener->fd(), POLLIN));
 
-    const std::optional<LocalSession> first  = listener->accept();
-    const std::optional<LocalSession> second = listener->accept();
+    const std::optional<LocalSession> first  = listener->accept(this->dispatcher);
+    const std::optional<LocalSession> second = listener->accept(this->dispatcher);
 
     ASSERT_TRUE(first.has_value());
     ASSERT_TRUE(second.has_value());

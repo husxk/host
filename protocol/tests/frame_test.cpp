@@ -153,6 +153,17 @@ TEST(FrameTest, TooLargePayload)
     EXPECT_EQ(decoder.next(frame), Status::TooLarge);
 }
 
+TEST(FrameTest, FitsAtLimit)
+{
+    EXPECT_TRUE(frame_fits(Frame {std::string(max_json_size, 'j'), Bytes(max_payload_size, 'p')}));
+}
+
+TEST(FrameTest, DoesNotFitOverLimit)
+{
+    EXPECT_FALSE(frame_fits(Frame {std::string(max_json_size + 1, 'j'), {}}));
+    EXPECT_FALSE(frame_fits(Frame {"{}", Bytes(max_payload_size + 1, 'p')}));
+}
+
 TEST(FrameTest, EncodeRejectsTooLarge)
 {
     EXPECT_FALSE(encode_frame(Frame {std::string(max_json_size + 1, 'j'), {}}).has_value());

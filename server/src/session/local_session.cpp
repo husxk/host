@@ -6,14 +6,17 @@
 #include <unistd.h>
 
 #include "logger.h"
+#include "message.h"
 
-LocalSession::LocalSession(int client_fd)
+LocalSession::LocalSession(int client_fd, std::shared_ptr<CommandDispatcher> dispatcher)
     : client_fd(client_fd)
+    , dispatcher(std::move(dispatcher))
 {
 }
 
 LocalSession::LocalSession(LocalSession &&other) noexcept
     : client_fd(std::exchange(other.client_fd, -1))
+    , dispatcher(std::move(other.dispatcher))
     , decoder(std::move(other.decoder))
     , out_buffer(std::move(other.out_buffer))
     , out_sent(std::exchange(other.out_sent, 0))
@@ -27,6 +30,7 @@ LocalSession &LocalSession::operator=(LocalSession &&other) noexcept
         this->disconnect();
 
         this->client_fd  = std::exchange(other.client_fd, -1);
+        this->dispatcher = std::move(other.dispatcher);
         this->decoder    = std::move(other.decoder);
         this->out_buffer = std::move(other.out_buffer);
         this->out_sent   = std::exchange(other.out_sent, 0);
@@ -69,6 +73,31 @@ short LocalSession::events() const
     return this->has_pending_output() ? POLLOUT : POLLIN;
 }
 
+void LocalSession::handle(short revents)
+{
+    if (revents & POLLOUT)
+    {
+        this->on_writable();
+    }
+
+    if (revents & (POLLIN | POLLHUP | POLLERR))
+    {
+        this->on_readable();
+    }
+
+    while (!this->has_pending_output())
+    {
+        const std::optional<Frame> request = this->next_frame();
+
+        if (!request)
+        {
+            break;
+        }
+
+        this->send(this->handle_request(*request));
+    }
+}
+
 void LocalSession::on_readable()
 {
     char           buf[LocalSession::read_chunk_size];
@@ -108,6 +137,28 @@ std::optional<Frame> LocalSession::next_frame()
     }
 
     return std::nullopt;
+}
+
+Frame LocalSession::handle_request(const Frame &request)
+{
+    const std::optional<Command> command = decode_request(request);
+
+    if (!command)
+    {
+        Logger::warn("local_session: invalid request");
+        return encode_response(Response {Response::Status::Invalid});
+    }
+
+    const Response response = this->dispatcher->dispatch(*command);
+    Frame          frame    = encode_response(response);
+
+    if (!frame_fits(frame))
+    {
+        Logger::warn("local_session: %s response too large", response.cmd.c_str());
+        frame = encode_response(Response {Response::Status::Failed, {}, {}, response.cmd});
+    }
+
+    return frame;
 }
 
 IoResult LocalSession::read(char *buf, std::size_t max)

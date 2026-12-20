@@ -1,15 +1,17 @@
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <vector>
 
+#include "command/command_dispatcher.h"
 #include "frame.h"
 #include "socket_io.h"
 
 class LocalSession
 {
 public:
-    explicit LocalSession(int client_fd);
+    LocalSession(int client_fd, std::shared_ptr<CommandDispatcher> dispatcher);
 
     LocalSession(const LocalSession &)            = delete;
     LocalSession &operator=(const LocalSession &) = delete;
@@ -23,23 +25,24 @@ public:
     int fd() const;
 
     short events() const;
-
-    void                 on_readable();
-    std::optional<Frame> next_frame();
-
-    bool send(const Frame &frame);
-    void on_writable();
-    bool has_pending_output() const;
+    void  handle(short revents);
 
 private:
-    IoResult read(char *buf, std::size_t max);
-    IoResult write(const char *data, std::size_t n);
-    bool     flush();
+    void                 on_readable();
+    void                 on_writable();
+    std::optional<Frame> next_frame();
+    Frame                handle_request(const Frame &request);
+    bool                 send(const Frame &frame);
+    bool                 has_pending_output() const;
+    IoResult             read(char *buf, std::size_t max);
+    IoResult             write(const char *data, std::size_t n);
+    bool                 flush();
 
     static constexpr std::size_t read_chunk_size = 4096;
 
-    int          client_fd = -1;
-    FrameDecoder decoder;
+    int                                client_fd = -1;
+    std::shared_ptr<CommandDispatcher> dispatcher;
+    FrameDecoder                       decoder;
 
     std::vector<char> out_buffer;
     std::size_t       out_sent = 0;

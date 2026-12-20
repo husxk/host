@@ -1,5 +1,3 @@
-#include <filesystem>
-#include <memory>
 #include <optional>
 #include <thread>
 #include <utility>
@@ -11,11 +9,9 @@
 #include <sys/time.h>
 
 #include "application_events.h"
-#include "command/command_dispatcher.h"
 #include "message.h"
 #include "session/local_session_common.h"
 #include "session/session_manager.h"
-#include "storage/file_tree.h"
 
 namespace
 {
@@ -38,8 +34,6 @@ protected:
     {
         LocalSocketTest::SetUp();
 
-        std::filesystem::create_directories(this->root_path);
-
         std::optional<ApplicationEvents> opened_events = ApplicationEvents::open();
 
         ASSERT_TRUE(opened_events.has_value());
@@ -49,10 +43,7 @@ protected:
 
         ASSERT_TRUE(listener.has_value());
 
-        auto tree       = std::make_shared<FileTree>(this->root_path);
-        auto dispatcher = std::make_shared<CommandDispatcher>(tree);
-
-        this->manager.emplace(std::move(*listener), dispatcher, *this->events);
+        this->manager.emplace(std::move(*listener), this->dispatcher, *this->events);
         this->thread = std::thread([this] { this->run_result = this->manager->run(); });
     }
 
@@ -125,7 +116,6 @@ protected:
         return receive(fd);
     }
 
-    std::filesystem::path            root_path = this->path("root");
     std::optional<ApplicationEvents> events;
     std::optional<SessionManager>    manager;
     std::thread                      thread;

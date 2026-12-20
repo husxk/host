@@ -1,35 +1,32 @@
-#include <optional>
+#include <cstddef>
+#include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
 
 #include <poll.h>
-#include <sys/socket.h>
 
 #include "session/local_session_common.h"
 
 namespace
 {
 
-const Frame small_frame {R"({"cmd":"du","status":"ok","size":3})", {}};
+// Enough show responses to fill the socket buffer, so output stays pending.
+constexpr std::size_t flood_count = 200;
 
-Frame big_frame()
+const LsCommand   ls {""};
+const ShowCommand show {"f"};
+
+std::string file_content()
 {
-    Frame frame {R"({"cmd":"show","status":"ok"})", std::vector<char>(max_payload_size)};
+    std::string content(FileTree::block_size, '\0');
 
-    for (std::size_t i = 0; i < frame.payload.size(); ++i)
+    for (std::size_t i = 0; i < content.size(); ++i)
     {
-        frame.payload[i] = static_cast<char>(i % 251);
+        content[i] = static_cast<char>(i % 251);
     }
 
-    return frame;
-}
-
-void expect_frame(const std::optional<Frame> &actual, const Frame &expected)
-{
-    ASSERT_TRUE(actual.has_value());
-    EXPECT_EQ(actual->json, expected.json);
-    EXPECT_EQ(actual->payload, expected.payload);
+    return content;
 }
 
 } // namespace
@@ -37,141 +34,105 @@ void expect_frame(const std::optional<Frame> &actual, const Frame &expected)
 class LocalSessionSendTest : public LocalSessionTest
 {
 protected:
-    // Reads frames on the client side, giving the session a chance to flush whenever it can write.
-    std::vector<Frame> receive(int client, std::size_t count)
+    void SetUp() override
     {
-        FrameDecoder       decoder;
-        std::vector<Frame> frames;
-        char               buf[4096];
+        LocalSessionTest::SetUp();
 
-        while (frames.size() < count)
+        this->make_file("root/f", file_content());
+    }
+
+    void flood()
+    {
+        std::vector<char>       bytes;
+        const std::vector<char> request = request_bytes(show);
+
+        for (std::size_t i = 0; i < flood_count; ++i)
         {
-            Frame frame;
-
-            if (decoder.next(frame) == FrameDecoder::Status::Ready)
-            {
-                frames.push_back(std::move(frame));
-                continue;
-            }
-
-            pollfd writable {this->session->fd(), POLLOUT, 0};
-
-            if (this->session->has_pending_output() && ::poll(&writable, 1, 0) > 0)
-            {
-                this->session->on_writable();
-            }
-
-            const ssize_t n = ::recv(client, buf, sizeof(buf), MSG_DONTWAIT);
-
-            if (n > 0)
-            {
-                decoder.feed(buf, static_cast<std::size_t>(n));
-            }
-            else if (n == 0 || !this->session->has_pending_output())
-            {
-                pollfd pfd {client, POLLIN, 0};
-
-                if (::poll(&pfd, 1, wait_timeout_ms) <= 0)
-                {
-                    ADD_FAILURE() << "timed out waiting for frame " << frames.size();
-                    break;
-                }
-            }
+            bytes.insert(bytes.end(), request.begin(), request.end());
         }
 
-        return frames;
+        send_raw(this->client, bytes);
+        pump(*this->session);
     }
 };
 
-TEST_F(LocalSessionSendTest, SendAfterDisconnectFails)
+TEST_F(LocalSessionSendTest, ResponseDeliversPayload)
 {
-    this->session->disconnect();
+    send_raw(this->client, request_bytes(show));
 
-    EXPECT_FALSE(this->session->send(small_frame));
-    EXPECT_FALSE(this->session->has_pending_output());
-}
+    const std::vector<Response> responses = pump_responses(*this->session, this->client, 1);
+    const std::string           content   = file_content();
 
-TEST_F(LocalSessionSendTest, SendDeliversFrame)
-{
-    EXPECT_TRUE(this->session->send(small_frame));
-    EXPECT_FALSE(this->session->has_pending_output());
+    ASSERT_EQ(responses.size(), 1u);
+    EXPECT_EQ(responses[0].status, Response::Status::Ok);
+    EXPECT_EQ(std::string(responses[0].payload.begin(), responses[0].payload.end()), content);
     EXPECT_EQ(this->session->events(), POLLIN);
-
-    const std::vector<Frame> frames = this->receive(this->client, 1);
-
-    ASSERT_EQ(frames.size(), 1u);
-    expect_frame(frames[0], small_frame);
 }
 
-TEST_F(LocalSessionSendTest, SendBuffersWhenSocketIsFull)
+TEST_F(LocalSessionSendTest, OutputBuffersWhenSocketIsFull)
 {
-    const Frame big = big_frame();
+    this->flood();
 
-    EXPECT_TRUE(this->session->send(big));
-    EXPECT_TRUE(this->session->has_pending_output());
     EXPECT_EQ(this->session->events(), POLLOUT);
 
-    const std::vector<Frame> frames = this->receive(this->client, 1);
+    const std::vector<Response> responses = pump_responses(*this->session, this->client, flood_count);
 
-    ASSERT_EQ(frames.size(), 1u);
-    expect_frame(frames[0], big);
-    EXPECT_FALSE(this->session->has_pending_output());
+    ASSERT_EQ(responses.size(), flood_count);
     EXPECT_EQ(this->session->events(), POLLIN);
 }
 
-TEST_F(LocalSessionSendTest, SendQueuesBehindPendingOutput)
+TEST_F(LocalSessionSendTest, RequestsWaitBehindPendingOutput)
 {
-    const Frame big = big_frame();
+    this->flood();
 
-    EXPECT_TRUE(this->session->send(big));
-    ASSERT_TRUE(this->session->has_pending_output());
-    EXPECT_TRUE(this->session->send(small_frame));
+    ASSERT_EQ(this->session->events(), POLLOUT);
 
-    const std::vector<Frame> frames = this->receive(this->client, 2);
+    send_raw(this->client, request_bytes(ls));
 
-    ASSERT_EQ(frames.size(), 2u);
-    expect_frame(frames[0], big);
-    expect_frame(frames[1], small_frame);
+    const std::vector<Response> responses = pump_responses(*this->session, this->client, flood_count + 1);
+
+    ASSERT_EQ(responses.size(), flood_count + 1);
+
+    for (std::size_t i = 0; i < flood_count; ++i)
+    {
+        EXPECT_EQ(responses[i].cmd, ShowCommand::name);
+    }
+
+    EXPECT_EQ(responses.back().cmd, LsCommand::name);
 }
 
-TEST_F(LocalSessionSendTest, SendTooLargeFrameFails)
+TEST_F(LocalSessionSendTest, ResponseToClosedClientDisconnects)
 {
-    const Frame too_large {"{}", std::vector<char>(max_payload_size + 1)};
-
-    EXPECT_FALSE(this->session->send(too_large));
-    EXPECT_TRUE(this->session->connected());
-    EXPECT_FALSE(this->session->has_pending_output());
-}
-
-TEST_F(LocalSessionSendTest, SendToClosedClientDisconnects)
-{
+    send_raw(this->client, request_bytes(ls));
     this->close_client(this->client);
 
-    EXPECT_FALSE(this->session->send(small_frame));
+    pump(*this->session);
+
     EXPECT_FALSE(this->session->connected());
 }
 
-TEST_F(LocalSessionSendTest, OnWritableToClosedClientDisconnects)
+TEST_F(LocalSessionSendTest, WritableToClosedClientDisconnects)
 {
-    EXPECT_TRUE(this->session->send(big_frame()));
-    ASSERT_TRUE(this->session->has_pending_output());
+    this->flood();
+
+    ASSERT_EQ(this->session->events(), POLLOUT);
 
     this->close_client(this->client);
 
-    ASSERT_TRUE(wait_ready(*this->session));
-    this->session->on_writable();
+    ASSERT_TRUE(wait_ready(this->session->fd(), POLLOUT));
+    this->session->handle(POLLOUT);
 
     EXPECT_FALSE(this->session->connected());
-    EXPECT_FALSE(this->session->has_pending_output());
+    EXPECT_EQ(this->session->events(), POLLIN);
 }
 
 TEST_F(LocalSessionSendTest, DisconnectClearsPendingOutput)
 {
-    EXPECT_TRUE(this->session->send(big_frame()));
-    ASSERT_TRUE(this->session->has_pending_output());
+    this->flood();
+
+    ASSERT_EQ(this->session->events(), POLLOUT);
 
     this->session->disconnect();
 
-    EXPECT_FALSE(this->session->has_pending_output());
     EXPECT_EQ(this->session->events(), POLLIN);
 }

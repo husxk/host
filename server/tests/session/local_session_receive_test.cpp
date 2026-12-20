@@ -1,5 +1,6 @@
 #include <cstdint>
-#include <optional>
+#include <string>
+#include <variant>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -11,15 +12,8 @@
 namespace
 {
 
-const Frame first_frame {R"({"cmd":"ls","path":""})", {}};
-const Frame second_frame {R"({"cmd":"write","path":"f"})", {'h', 'i'}};
-
-void expect_frame(const std::optional<Frame> &actual, const Frame &expected)
-{
-    ASSERT_TRUE(actual.has_value());
-    EXPECT_EQ(actual->json, expected.json);
-    EXPECT_EQ(actual->payload, expected.payload);
-}
+const LsCommand    ls {""};
+const WriteCommand write_hi {"f", {'h', 'i'}};
 
 std::vector<char> prefix(std::uint32_t json_size, std::uint32_t payload_size)
 {
@@ -42,58 +36,81 @@ class LocalSessionReceiveTest : public LocalSessionTest
 {
 };
 
-TEST_F(LocalSessionReceiveTest, NextFrameAfterDisconnectReturnsNothing)
+TEST_F(LocalSessionReceiveTest, HandleAfterDisconnectDoesNothing)
 {
-    send_raw(this->client, frame_bytes(second_frame));
-    pump(*this->session);
+    send_raw(this->client, request_bytes(ls));
     this->session->disconnect();
+    this->session->handle(POLLIN);
 
-    EXPECT_FALSE(this->session->next_frame().has_value());
+    EXPECT_FALSE(this->session->connected());
+    EXPECT_FALSE(has_data(this->client));
 }
 
-TEST_F(LocalSessionReceiveTest, NextFrameWithoutDataReturnsNothing)
+TEST_F(LocalSessionReceiveTest, HandleWithoutDataKeepsConnection)
 {
-    EXPECT_FALSE(this->session->next_frame().has_value());
+    this->session->handle(POLLIN);
+
+    EXPECT_TRUE(this->session->connected());
+    EXPECT_FALSE(has_data(this->client));
 }
 
-TEST_F(LocalSessionReceiveTest, ReceivesFrame)
+TEST_F(LocalSessionReceiveTest, RespondsToRequest)
 {
-    send_raw(this->client, frame_bytes(second_frame));
-    pump(*this->session);
+    send_raw(this->client, request_bytes(write_hi));
 
-    expect_frame(this->session->next_frame(), second_frame);
-    EXPECT_FALSE(this->session->next_frame().has_value());
+    const std::vector<Response> responses = pump_responses(*this->session, this->client, 1);
+
+    ASSERT_EQ(responses.size(), 1u);
+    EXPECT_EQ(responses[0].status, Response::Status::Ok);
+    EXPECT_EQ(responses[0].cmd, WriteCommand::name);
+    EXPECT_EQ(this->read_file("root/f"), "hi");
 }
 
-TEST_F(LocalSessionReceiveTest, ReceivesFrameSplitAcrossReads)
+TEST_F(LocalSessionReceiveTest, RequestSplitAcrossReads)
 {
-    const std::vector<char> bytes = frame_bytes(second_frame);
+    const std::vector<char> bytes = request_bytes(write_hi);
     const std::size_t       half  = bytes.size() / 2;
 
     send_raw(this->client, {bytes.begin(), bytes.begin() + half});
     pump(*this->session);
 
-    EXPECT_FALSE(this->session->next_frame().has_value());
+    EXPECT_FALSE(has_data(this->client));
 
     send_raw(this->client, {bytes.begin() + half, bytes.end()});
-    pump(*this->session);
 
-    expect_frame(this->session->next_frame(), second_frame);
+    const std::vector<Response> responses = pump_responses(*this->session, this->client, 1);
+
+    ASSERT_EQ(responses.size(), 1u);
+    EXPECT_EQ(responses[0].status, Response::Status::Ok);
+    EXPECT_EQ(this->read_file("root/f"), "hi");
 }
 
-TEST_F(LocalSessionReceiveTest, ReceivesTwoFramesInOneRead)
+TEST_F(LocalSessionReceiveTest, TwoRequestsInOneRead)
 {
-    std::vector<char> bytes  = frame_bytes(first_frame);
-    std::vector<char> second = frame_bytes(second_frame);
+    std::vector<char>       bytes  = request_bytes(write_hi);
+    const std::vector<char> second = request_bytes(ls);
 
     bytes.insert(bytes.end(), second.begin(), second.end());
 
     send_raw(this->client, bytes);
-    pump(*this->session);
 
-    expect_frame(this->session->next_frame(), first_frame);
-    expect_frame(this->session->next_frame(), second_frame);
-    EXPECT_FALSE(this->session->next_frame().has_value());
+    const std::vector<Response> responses = pump_responses(*this->session, this->client, 2);
+
+    ASSERT_EQ(responses.size(), 2u);
+    EXPECT_EQ(responses[0].cmd, WriteCommand::name);
+    EXPECT_EQ(responses[1].cmd, LsCommand::name);
+    EXPECT_EQ(std::get<LsReply>(responses[1].body).entries, std::vector<std::string> {"f"});
+}
+
+TEST_F(LocalSessionReceiveTest, InvalidRequestKeepsConnection)
+{
+    send_raw(this->client, frame_bytes(Frame {"{}", {}}));
+
+    const std::vector<Response> responses = pump_responses(*this->session, this->client, 1);
+
+    ASSERT_EQ(responses.size(), 1u);
+    EXPECT_EQ(responses[0].status, Response::Status::Invalid);
+    EXPECT_TRUE(this->session->connected());
 }
 
 TEST_F(LocalSessionReceiveTest, TooLargeFrameDisconnects)
@@ -101,7 +118,6 @@ TEST_F(LocalSessionReceiveTest, TooLargeFrameDisconnects)
     send_raw(this->client, prefix(max_json_size + 1, 0));
     pump(*this->session);
 
-    EXPECT_FALSE(this->session->next_frame().has_value());
     EXPECT_FALSE(this->session->connected());
     EXPECT_LT(this->session->fd(), 0);
 }

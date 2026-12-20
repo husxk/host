@@ -15,6 +15,7 @@ struct Frame
     std::vector<char> payload;
 };
 
+bool                             frame_fits(const Frame &frame);
 std::optional<std::vector<char>> encode_frame(const Frame &frame);
 
 class FrameDecoder
