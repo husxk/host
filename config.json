@@ -1,4 +1,6 @@
 {
     "root_path": "build",
-    "socket_path": "build/host.sock"
+    "socket_path": "build/host.sock",
+    "tcp_address": "127.0.0.1",
+    "tcp_port": 7070
 }

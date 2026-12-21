@@ -22,6 +22,9 @@ set(HOSTFS_STATE_DIR   "/var/lib/hostfs")
 set(HOSTFS_RUNTIME_DIR "/run/hostfs")
 set(HOSTFS_SOCKET_PATH "${HOSTFS_RUNTIME_DIR}/hostfsd.sock")
 
+set(HOSTFS_TCP_ADDRESS "127.0.0.1")
+set(HOSTFS_TCP_PORT    7070)
+
 find_path(RAPIDJSON_INCLUDE_DIR rapidjson/document.h REQUIRED)
 
 option(HOST_BUILD_TESTS "Build tests" ON)
