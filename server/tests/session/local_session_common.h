@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <memory>
@@ -10,6 +11,7 @@
 
 #include <gtest/gtest.h>
 
+#include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -111,46 +113,21 @@ protected:
         return ::recv(fd, &buf, sizeof(buf), MSG_DONTWAIT | MSG_PEEK) > 0;
     }
 
-    std::filesystem::path              socket_path = this->path("s.sock");
-    std::filesystem::path              root_path   = this->path("root");
-    std::shared_ptr<CommandDispatcher> dispatcher;
-    std::vector<int>                   client_fds;
-};
-
-class LocalSessionTest : public LocalSocketTest
-{
-protected:
-    void SetUp() override
+    int connect_tcp(std::uint16_t port)
     {
-        LocalSocketTest::SetUp();
+        sockaddr_in addr {};
+        addr.sin_family      = AF_INET;
+        addr.sin_port        = htons(port);
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 
-        this->listener = LocalListener::open(this->socket_path);
+        const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
 
-        ASSERT_NE(this->listener, nullptr);
+        EXPECT_GE(fd, 0);
+        EXPECT_EQ(::connect(fd, reinterpret_cast<const sockaddr *>(&addr), sizeof(addr)), 0);
 
-        this->client = this->connect_client();
+        this->client_fds.push_back(fd);
 
-        this->session = this->accept_session();
-
-        ASSERT_NE(this->session, nullptr);
-    }
-
-    void TearDown() override
-    {
-        this->session.reset();
-        this->listener.reset();
-
-        LocalSocketTest::TearDown();
-    }
-
-    std::unique_ptr<Session> accept_session()
-    {
-        if (!wait_ready(this->listener->fd(), POLLIN))
-        {
-            return nullptr;
-        }
-
-        return this->listener->accept(this->dispatcher);
+        return fd;
     }
 
     static void pump(Session &session)
@@ -209,6 +186,48 @@ protected:
         }
 
         return responses;
+    }
+
+    std::filesystem::path              socket_path = this->path("s.sock");
+    std::filesystem::path              root_path   = this->path("root");
+    std::shared_ptr<CommandDispatcher> dispatcher;
+    std::vector<int>                   client_fds;
+};
+
+class LocalSessionTest : public LocalSocketTest
+{
+protected:
+    void SetUp() override
+    {
+        LocalSocketTest::SetUp();
+
+        this->listener = LocalListener::open(this->socket_path);
+
+        ASSERT_NE(this->listener, nullptr);
+
+        this->client = this->connect_client();
+
+        this->session = this->accept_session();
+
+        ASSERT_NE(this->session, nullptr);
+    }
+
+    void TearDown() override
+    {
+        this->session.reset();
+        this->listener.reset();
+
+        LocalSocketTest::TearDown();
+    }
+
+    std::unique_ptr<Session> accept_session()
+    {
+        if (!wait_ready(this->listener->fd(), POLLIN))
+        {
+            return nullptr;
+        }
+
+        return this->listener->accept(this->dispatcher);
     }
 
     std::unique_ptr<LocalListener> listener;

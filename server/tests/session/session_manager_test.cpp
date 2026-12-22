@@ -1,3 +1,4 @@
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <thread>
@@ -13,6 +14,7 @@
 #include "message.h"
 #include "session/local_session_common.h"
 #include "session/session_manager.h"
+#include "session/tcp_listener.h"
 
 namespace
 {
@@ -44,8 +46,14 @@ protected:
 
         ASSERT_NE(listener, nullptr);
 
+        std::unique_ptr<TcpListener> tcp_listener = TcpListener::open("127.0.0.1", 0);
+
+        ASSERT_NE(tcp_listener, nullptr);
+        this->tcp_port = tcp_listener->port();
+
         this->manager.emplace(this->dispatcher, *this->events);
         this->manager->add_listener(std::move(listener));
+        this->manager->add_listener(std::move(tcp_listener));
         this->thread = std::thread([this] { this->run_result = this->manager->run(); });
     }
 
@@ -71,7 +79,16 @@ protected:
 
     int connect()
     {
-        const int     fd = this->connect_client();
+        return with_timeout(this->connect_client());
+    }
+
+    int connect_remote()
+    {
+        return with_timeout(this->connect_tcp(this->tcp_port));
+    }
+
+    static int with_timeout(int fd)
+    {
         const timeval timeout {wait_timeout_ms / 1000, 0};
 
         EXPECT_EQ(::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)), 0);
@@ -122,6 +139,7 @@ protected:
     std::optional<SessionManager>    manager;
     std::thread                      thread;
     bool                             run_result = false;
+    std::uint16_t                    tcp_port   = 0;
 };
 
 TEST_F(SessionManagerTest, ServesClient)
@@ -139,6 +157,16 @@ TEST_F(SessionManagerTest, ServesTwoClientsAtOnce)
     expect_ok(request(first, ls));
     expect_ok(request(second, ls));
     expect_ok(request(first, ls));
+}
+
+TEST_F(SessionManagerTest, ServesLocalAndRemoteClientsAtOnce)
+{
+    const int local  = this->connect();
+    const int remote = this->connect_remote();
+
+    expect_ok(request(remote, ls));
+    expect_ok(request(local, ls));
+    expect_ok(request(remote, ls));
 }
 
 TEST_F(SessionManagerTest, PartialFrameDoesNotBlockOtherClient)
