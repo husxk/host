@@ -16,6 +16,7 @@
 #include "options.h"
 #include "session/local_listener.h"
 #include "session/session_manager.h"
+#include "session/tcp_listener.h"
 #include "storage/file_tree.h"
 
 namespace
@@ -118,9 +119,16 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    std::optional<LocalListener> listener = LocalListener::open(config.get_socket_path());
+    std::unique_ptr<LocalListener> local_listener = LocalListener::open(config.get_socket_path());
 
-    if (!listener)
+    if (!local_listener)
+    {
+        return 1;
+    }
+
+    std::unique_ptr<TcpListener> tcp_listener = TcpListener::open(config.get_tcp_address(), config.get_tcp_port());
+
+    if (!tcp_listener)
     {
         return 1;
     }
@@ -128,7 +136,10 @@ int main(int argc, char *argv[])
     auto tree       = std::make_shared<FileTree>(config.get_root_path());
     auto dispatcher = std::make_shared<CommandDispatcher>(tree);
 
-    SessionManager manager(std::move(*listener), dispatcher, *events);
+    SessionManager manager(dispatcher, *events);
+
+    manager.add_listener(std::move(local_listener));
+    manager.add_listener(std::move(tcp_listener));
 
     return manager.run() ? 0 : 1;
 }

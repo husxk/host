@@ -1,5 +1,7 @@
 [Unit]
 Description=hostfs file server daemon
+Wants=network-online.target
+After=network-online.target
 
 [Service]
 Type=exec
@@ -17,6 +19,7 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
 
 [Install]
 WantedBy=multi-user.target

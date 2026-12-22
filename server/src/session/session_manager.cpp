@@ -11,14 +11,18 @@
 
 #include "logger.h"
 
-SessionManager::SessionManager(LocalListener                      listener,
-                               std::shared_ptr<CommandDispatcher> dispatcher,
-                               ApplicationEvents                 &events)
-    : listener(std::move(listener))
-    , dispatcher(std::move(dispatcher))
+SessionManager::SessionManager(std::shared_ptr<CommandDispatcher> dispatcher, ApplicationEvents &events)
+    : dispatcher(std::move(dispatcher))
     , events(events)
 {
     assert(this->dispatcher);
+}
+
+void SessionManager::add_listener(std::unique_ptr<Listener> listener)
+{
+    assert(listener);
+
+    this->listeners.push_back(std::move(listener));
 }
 
 bool SessionManager::run()
@@ -27,18 +31,23 @@ bool SessionManager::run()
 
     while (true)
     {
-        const std::size_t listener_index = this->sessions.size();
-        const std::size_t events_index   = listener_index + 1;
+        const std::size_t session_count  = this->sessions.size();
+        const std::size_t listener_count = this->listeners.size();
+        const std::size_t events_index   = session_count + listener_count;
 
-        fds.resize(this->sessions.size() + 2);
+        fds.resize(events_index + 1);
 
-        for (std::size_t i = 0; i < listener_index; ++i)
+        for (std::size_t i = 0; i < session_count; ++i)
         {
             fds[i] = {this->sessions[i]->fd(), this->sessions[i]->events(), 0};
         }
 
-        fds[listener_index] = {this->listener.fd(), POLLIN, 0};
-        fds[events_index]   = {this->events.read_fd(), POLLIN, 0};
+        for (std::size_t i = 0; i < listener_count; ++i)
+        {
+            fds[session_count + i] = {this->listeners[i]->fd(), POLLIN, 0};
+        }
+
+        fds[events_index] = {this->events.read_fd(), POLLIN, 0};
 
         if (::poll(fds.data(), fds.size(), -1) < 0)
         {
@@ -57,7 +66,7 @@ bool SessionManager::run()
             return true;
         }
 
-        for (std::size_t i = 0; i < listener_index; ++i)
+        for (std::size_t i = 0; i < session_count; ++i)
         {
             if (fds[i].revents != 0)
             {
@@ -67,29 +76,24 @@ bool SessionManager::run()
 
         std::erase_if(this->sessions, [](const std::unique_ptr<Session> &session) { return !session->connected(); });
 
-        if (fds[listener_index].revents != 0)
+        for (std::size_t i = 0; i < listener_count; ++i)
         {
-            this->accept();
+            if (fds[session_count + i].revents != 0)
+            {
+                this->accept(*this->listeners[i]);
+            }
         }
     }
 }
 
-void SessionManager::accept()
+void SessionManager::accept(Listener &listener)
 {
-    std::unique_ptr<Session> session = this->listener.accept(this->dispatcher);
+    std::unique_ptr<Session> session = listener.accept(this->dispatcher);
 
-    if (!session)
+    if (session)
     {
-        return;
+        this->sessions.push_back(std::move(session));
     }
-
-    if (this->sessions.size() >= SessionManager::max_sessions)
-    {
-        Logger::warn("session_manager: too many clients, closing connection");
-        return;
-    }
-
-    this->sessions.push_back(std::move(session));
 }
 
 bool SessionManager::stop_requested()

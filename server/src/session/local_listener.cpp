@@ -75,13 +75,13 @@ bool remove_stale_socket(const std::filesystem::path &path, const sockaddr_un &a
 
 } // namespace
 
-std::optional<LocalListener> LocalListener::open(const Path &socket_path)
+std::unique_ptr<LocalListener> LocalListener::open(const Path &socket_path)
 {
     sockaddr_un addr;
 
     if (!make_address(socket_path, addr) || !remove_stale_socket(socket_path, addr))
     {
-        return std::nullopt;
+        return nullptr;
     }
 
     const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
@@ -89,61 +89,44 @@ std::optional<LocalListener> LocalListener::open(const Path &socket_path)
     if (fd < 0)
     {
         Logger::error("local_listener: socket: %s", std::strerror(errno));
-        return std::nullopt;
+        return nullptr;
     }
 
-    LocalListener listener(fd, socket_path);
+    std::unique_ptr<LocalListener> listener(new LocalListener(fd, socket_path));
 
     if (::bind(fd, reinterpret_cast<const sockaddr *>(&addr), sizeof(addr)) != 0)
     {
         Logger::error("local_listener: bind %s: %s", socket_path.c_str(), std::strerror(errno));
-        listener.socket_path.clear();
-        return std::nullopt;
+        listener->socket_path.clear();
+        return nullptr;
     }
 
     if (::chmod(socket_path.c_str(), socket_mode) != 0 || ::listen(fd, SOMAXCONN) != 0)
     {
         Logger::error("local_listener: listen %s: %s", socket_path.c_str(), std::strerror(errno));
-        return std::nullopt;
+        return nullptr;
     }
 
     return listener;
 }
 
 LocalListener::LocalListener(int listen_fd, Path socket_path)
-    : listen_fd(listen_fd)
+    : Listener(listen_fd)
     , socket_path(std::move(socket_path))
 {
 }
 
-LocalListener::LocalListener(LocalListener &&other) noexcept
-    : listen_fd(std::exchange(other.listen_fd, -1))
-    , socket_path(std::move(other.socket_path))
-{
-    other.socket_path.clear();
-}
-
 LocalListener::~LocalListener()
 {
-    if (this->listen_fd >= 0)
-    {
-        ::close(this->listen_fd);
-    }
-
     if (!this->socket_path.empty())
     {
         ::unlink(this->socket_path.c_str());
     }
 }
 
-int LocalListener::fd() const
-{
-    return this->listen_fd;
-}
-
 std::unique_ptr<Session> LocalListener::accept(std::shared_ptr<CommandDispatcher> dispatcher)
 {
-    const int fd = ::accept4(this->listen_fd, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
+    const int fd = ::accept4(this->fd(), nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
 
     if (fd < 0)
     {
