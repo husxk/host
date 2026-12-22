@@ -1,28 +1,22 @@
 #pragma once
 
+#include <cstddef>
 #include <filesystem>
-#include <optional>
+#include <memory>
 
+#include "client.h"
 #include "socket_io.h"
 
-class LocalClient
+class LocalClient : public Client
 {
 public:
     using Path = std::filesystem::path;
 
-    static std::optional<LocalClient> connect(const Path &socket_path);
+    static std::unique_ptr<LocalClient> connect(const Path &socket_path);
 
-    LocalClient(const LocalClient &)            = delete;
-    LocalClient &operator=(const LocalClient &) = delete;
-    LocalClient(LocalClient &&other) noexcept;
-    LocalClient &operator=(LocalClient &&)      = delete;
-    ~LocalClient();
-
-    IoResult read(char *buf, std::size_t max);
-    IoResult write(const char *data, std::size_t n);
+    IoResult read(char *buf, std::size_t max) override;
+    IoResult write(const char *data, std::size_t n) override;
 
 private:
     explicit LocalClient(int fd);
-
-    int fd = -1;
 };

@@ -6,7 +6,7 @@
 #include "logger.h"
 #include "message.h"
 
-RemoteDispatcher::RemoteDispatcher(LocalClient client)
+RemoteDispatcher::RemoteDispatcher(std::unique_ptr<Client> client)
     : client(std::move(client))
 {
 }
@@ -50,7 +50,7 @@ bool RemoteDispatcher::send(const Frame &frame)
 
     while (n > 0)
     {
-        const IoResult result = this->client.write(data, n);
+        const IoResult result = this->client->write(data, n);
 
         if (result.status != IoStatus::Ok)
         {
@@ -85,7 +85,7 @@ std::optional<Frame> RemoteDispatcher::receive()
             return std::nullopt;
         }
 
-        const IoResult result = this->client.read(buf, sizeof(buf));
+        const IoResult result = this->client->read(buf, sizeof(buf));
 
         if (result.status != IoStatus::Ok)
         {

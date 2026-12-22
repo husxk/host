@@ -1,5 +1,5 @@
 #include <cstdio>
-#include <optional>
+#include <memory>
 #include <utility>
 
 #include "cli.h"
@@ -38,14 +38,14 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    std::optional<LocalClient> client = LocalClient::connect(config.get_socket_path());
+    std::unique_ptr<LocalClient> client = LocalClient::connect(config.get_socket_path());
 
     if (!client)
     {
         return 1;
     }
 
-    RemoteDispatcher dispatcher(std::move(*client));
+    RemoteDispatcher dispatcher(std::move(client));
     Cli              cli(dispatcher);
 
     cli.run();

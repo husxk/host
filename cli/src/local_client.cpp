@@ -2,22 +2,20 @@
 
 #include <cerrno>
 #include <cstring>
-#include <utility>
 
 #include <sys/socket.h>
 #include <sys/un.h>
-#include <unistd.h>
 
 #include "logger.h"
 
-std::optional<LocalClient> LocalClient::connect(const Path &socket_path)
+std::unique_ptr<LocalClient> LocalClient::connect(const Path &socket_path)
 {
     sockaddr_un addr {};
 
     if (socket_path.native().size() >= sizeof(addr.sun_path))
     {
         Logger::error("local_client: socket path too long: %s", socket_path.c_str());
-        return std::nullopt;
+        return nullptr;
     }
 
     addr.sun_family = AF_UNIX;
@@ -28,15 +26,15 @@ std::optional<LocalClient> LocalClient::connect(const Path &socket_path)
     if (fd < 0)
     {
         Logger::error("local_client: socket: %s", std::strerror(errno));
-        return std::nullopt;
+        return nullptr;
     }
 
-    LocalClient client(fd);
+    std::unique_ptr<LocalClient> client(new LocalClient(fd));
 
     if (::connect(fd, reinterpret_cast<const sockaddr *>(&addr), sizeof(addr)) != 0)
     {
         Logger::error("local_client: connect %s: %s", socket_path.c_str(), std::strerror(errno));
-        return std::nullopt;
+        return nullptr;
     }
 
     Logger::info("local_client: connected to %s", socket_path.c_str());
@@ -45,29 +43,16 @@ std::optional<LocalClient> LocalClient::connect(const Path &socket_path)
 }
 
 LocalClient::LocalClient(int fd)
-    : fd(fd)
+    : Client(fd)
 {
-}
-
-LocalClient::LocalClient(LocalClient &&other) noexcept
-    : fd(std::exchange(other.fd, -1))
-{
-}
-
-LocalClient::~LocalClient()
-{
-    if (this->fd >= 0)
-    {
-        ::close(this->fd);
-    }
 }
 
 IoResult LocalClient::read(char *buf, std::size_t max)
 {
-    return socket_read(this->fd, buf, max);
+    return socket_read(this->fd(), buf, max);
 }
 
 IoResult LocalClient::write(const char *data, std::size_t n)
 {
-    return socket_write(this->fd, data, n);
+    return socket_write(this->fd(), data, n);
 }
