@@ -1,8 +1,7 @@
 #include <cstring>
 #include <filesystem>
-#include <optional>
+#include <memory>
 #include <string>
-#include <utility>
 
 #include <gtest/gtest.h>
 
@@ -39,18 +38,18 @@ class LocalListenerTest : public LocalSocketTest
 
 TEST_F(LocalListenerTest, OpenCreatesSocket)
 {
-    const std::optional<LocalListener> listener = LocalListener::open(this->socket_path);
+    const std::unique_ptr<LocalListener> listener = LocalListener::open(this->socket_path);
 
-    ASSERT_TRUE(listener.has_value());
+    ASSERT_NE(listener, nullptr);
     EXPECT_TRUE(std::filesystem::is_socket(this->socket_path));
     EXPECT_GE(listener->fd(), 0);
 }
 
 TEST_F(LocalListenerTest, OpenSetsSocketMode)
 {
-    const std::optional<LocalListener> listener = LocalListener::open(this->socket_path);
+    const std::unique_ptr<LocalListener> listener = LocalListener::open(this->socket_path);
 
-    ASSERT_TRUE(listener.has_value());
+    ASSERT_NE(listener, nullptr);
 
     struct stat st {};
 
@@ -61,9 +60,9 @@ TEST_F(LocalListenerTest, OpenSetsSocketMode)
 TEST_F(LocalListenerTest, DestructorRemovesSocket)
 {
     {
-        const std::optional<LocalListener> listener = LocalListener::open(this->socket_path);
+        const std::unique_ptr<LocalListener> listener = LocalListener::open(this->socket_path);
 
-        ASSERT_TRUE(listener.has_value());
+        ASSERT_NE(listener, nullptr);
     }
 
     EXPECT_FALSE(std::filesystem::exists(this->socket_path));
@@ -73,9 +72,9 @@ TEST_F(LocalListenerTest, OpenReplacesStaleSocket)
 {
     make_stale_socket(this->socket_path);
 
-    std::optional<LocalListener> listener = LocalListener::open(this->socket_path);
+    std::unique_ptr<LocalListener> listener = LocalListener::open(this->socket_path);
 
-    ASSERT_TRUE(listener.has_value());
+    ASSERT_NE(listener, nullptr);
 
     this->connect_client();
 
@@ -85,10 +84,10 @@ TEST_F(LocalListenerTest, OpenReplacesStaleSocket)
 
 TEST_F(LocalListenerTest, OpenFailsWhenInUse)
 {
-    const std::optional<LocalListener> first = LocalListener::open(this->socket_path);
+    const std::unique_ptr<LocalListener> first = LocalListener::open(this->socket_path);
 
-    ASSERT_TRUE(first.has_value());
-    EXPECT_FALSE(LocalListener::open(this->socket_path).has_value());
+    ASSERT_NE(first, nullptr);
+    EXPECT_EQ(LocalListener::open(this->socket_path), nullptr);
     EXPECT_TRUE(std::filesystem::is_socket(this->socket_path));
 }
 
@@ -96,46 +95,28 @@ TEST_F(LocalListenerTest, OpenFailsOnRegularFile)
 {
     this->make_file("s.sock", "data");
 
-    EXPECT_FALSE(LocalListener::open(this->socket_path).has_value());
+    EXPECT_EQ(LocalListener::open(this->socket_path), nullptr);
     EXPECT_EQ(this->read_file("s.sock"), "data");
 }
 
 TEST_F(LocalListenerTest, OpenFailsOnTooLongPath)
 {
-    EXPECT_FALSE(LocalListener::open(this->path(std::string(sizeof(sockaddr_un::sun_path), 'a'))).has_value());
-}
-
-TEST_F(LocalListenerTest, MoveTransfersSocketOwnership)
-{
-    std::optional<LocalListener> source = LocalListener::open(this->socket_path);
-
-    ASSERT_TRUE(source.has_value());
-
-    std::optional<LocalListener> target(std::move(*source));
-
-    source.reset();
-
-    EXPECT_TRUE(std::filesystem::is_socket(this->socket_path));
-    EXPECT_GE(target->fd(), 0);
-
-    target.reset();
-
-    EXPECT_FALSE(std::filesystem::exists(this->socket_path));
+    EXPECT_EQ(LocalListener::open(this->path(std::string(sizeof(sockaddr_un::sun_path), 'a'))), nullptr);
 }
 
 TEST_F(LocalListenerTest, AcceptWithoutClientReturnsNothing)
 {
-    std::optional<LocalListener> listener = LocalListener::open(this->socket_path);
+    std::unique_ptr<LocalListener> listener = LocalListener::open(this->socket_path);
 
-    ASSERT_TRUE(listener.has_value());
+    ASSERT_NE(listener, nullptr);
     EXPECT_EQ(listener->accept(this->dispatcher), nullptr);
 }
 
 TEST_F(LocalListenerTest, AcceptReturnsConnectedSession)
 {
-    std::optional<LocalListener> listener = LocalListener::open(this->socket_path);
+    std::unique_ptr<LocalListener> listener = LocalListener::open(this->socket_path);
 
-    ASSERT_TRUE(listener.has_value());
+    ASSERT_NE(listener, nullptr);
 
     this->connect_client();
 
@@ -152,9 +133,9 @@ TEST_F(LocalListenerTest, AcceptReturnsConnectedSession)
 
 TEST_F(LocalListenerTest, AcceptsMultipleClients)
 {
-    std::optional<LocalListener> listener = LocalListener::open(this->socket_path);
+    std::unique_ptr<LocalListener> listener = LocalListener::open(this->socket_path);
 
-    ASSERT_TRUE(listener.has_value());
+    ASSERT_NE(listener, nullptr);
 
     this->connect_client();
     this->connect_client();

@@ -124,10 +124,9 @@ protected:
     {
         LocalSocketTest::SetUp();
 
-        std::optional<LocalListener> opened = LocalListener::open(this->socket_path);
+        this->listener = LocalListener::open(this->socket_path);
 
-        ASSERT_TRUE(opened.has_value());
-        this->listener.emplace(std::move(*opened));
+        ASSERT_NE(this->listener, nullptr);
 
         this->client = this->connect_client();
 
@@ -212,7 +211,7 @@ protected:
         return responses;
     }
 
-    std::optional<LocalListener> listener;
-    std::unique_ptr<Session>     session;
-    int                          client = -1;
+    std::unique_ptr<LocalListener> listener;
+    std::unique_ptr<Session>       session;
+    int                            client = -1;
 };

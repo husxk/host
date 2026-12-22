@@ -1,3 +1,4 @@
+#include <memory>
 #include <optional>
 #include <thread>
 #include <utility>
@@ -39,11 +40,12 @@ protected:
         ASSERT_TRUE(opened_events.has_value());
         this->events.emplace(std::move(*opened_events));
 
-        std::optional<LocalListener> listener = LocalListener::open(this->socket_path);
+        std::unique_ptr<LocalListener> listener = LocalListener::open(this->socket_path);
 
-        ASSERT_TRUE(listener.has_value());
+        ASSERT_NE(listener, nullptr);
 
-        this->manager.emplace(std::move(*listener), this->dispatcher, *this->events);
+        this->manager.emplace(this->dispatcher, *this->events);
+        this->manager->add_listener(std::move(listener));
         this->thread = std::thread([this] { this->run_result = this->manager->run(); });
     }
 
@@ -155,7 +157,7 @@ TEST_F(SessionManagerTest, PartialFrameDoesNotBlockOtherClient)
     expect_ok(receive(first));
 }
 
-TEST_F(SessionManagerTest, FreedSlotIsReused)
+TEST_F(SessionManagerTest, ServesClientsAfterOneDisconnects)
 {
     const int first  = this->connect();
     const int second = this->connect();
