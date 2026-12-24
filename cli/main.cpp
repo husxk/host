@@ -3,16 +3,40 @@
 #include <utility>
 
 #include "cli.h"
+#include "client.h"
 #include "client_config.h"
+#include "client_options.h"
 #include "local_client.h"
 #include "logger.h"
-#include "options.h"
+#include "remote_client.h"
 #include "remote_dispatcher.h"
 
 namespace
 {
 
 constexpr const char default_config_path[] = HOSTFS_CONFIG_DIR "/hostfs-cli.json";
+
+std::unique_ptr<Client> connect_client(ClientOptions::Mode mode, const ClientConfig &config)
+{
+    if (mode == ClientOptions::Mode::Local)
+    {
+        if (!config.get_socket_path())
+        {
+            Logger::error("hostfs-cli: --local needs \"socket_path\" in config");
+            return nullptr;
+        }
+
+        return LocalClient::connect(*config.get_socket_path());
+    }
+
+    if (!config.get_tcp_address() || !config.get_tcp_port())
+    {
+        Logger::error("hostfs-cli: --remote needs \"tcp_address\" and \"tcp_port\" in config");
+        return nullptr;
+    }
+
+    return RemoteClient::connect(*config.get_tcp_address(), *config.get_tcp_port());
+}
 
 } // namespace
 
@@ -24,7 +48,7 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    Options options(default_config_path);
+    ClientOptions options(default_config_path);
 
     if (!options.parse(argc, argv))
     {
@@ -38,7 +62,7 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    std::unique_ptr<LocalClient> client = LocalClient::connect(config.get_socket_path());
+    std::unique_ptr<Client> client = connect_client(options.get_mode(), config);
 
     if (!client)
     {

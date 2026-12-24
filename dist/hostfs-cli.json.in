@@ -1,3 +1,5 @@
 {
-    "socket_path": "@HOSTFS_SOCKET_PATH@"
+    "socket_path": "@HOSTFS_SOCKET_PATH@",
+    "tcp_address": "@HOSTFS_TCP_ADDRESS@",
+    "tcp_port": @HOSTFS_TCP_PORT@
 }
